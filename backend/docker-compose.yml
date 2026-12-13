@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tracelens-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-tracelens}
+      POSTGRES_USER: ${DB_USERNAME:-tracelens}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in environment or .env}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - tracelens_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-tracelens} -d ${DB_NAME:-tracelens}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  tracelens_pgdata:

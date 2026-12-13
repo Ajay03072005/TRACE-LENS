@@ -1,0 +1,7 @@
+tracelens:
+  security:
+    jwt:
+      secret: test-only-jwt-signing-key-with-at-least-32-bytes-length
+      issuer: tracelens
+      access-expiration-ms: 900000
+      refresh-expiration-ms: 604800000

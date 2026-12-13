@@ -4,29 +4,37 @@ import {
   BarChart3, Bell, Blocks, BookOpenText, Check, ChevronDown, ChevronLeft,
   ChevronRight, CircleHelp, Clock3, Command, Copy, Cpu, Database, Download,
   ExternalLink, Filter, Gauge, GitBranch, Globe2, LayoutDashboard, ListFilter,
-  Menu, Moon, MoreHorizontal, Network, Plus, Search, Settings, ShieldCheck,
-  Sparkles, Sun, TerminalSquare, Timer, Waypoints, X, Zap,
+  LogOut, Menu, Moon, MoreHorizontal, Network, Plus, Search, Settings, ShieldCheck,
+  Sparkles, Sun, TerminalSquare, Timer, Users, Waypoints, X, Zap,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'framer-motion'
 import {
   Area, AreaChart, CartesianGrid, Line, LineChart, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import { apiConfigured } from './services/api'
+import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useAuth } from './context/AuthContext'
+import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './pages/AuthPages'
+import { UsersPage } from './pages/UsersPage'
+import { apiConfigured, extractApiError, userApi } from './services/api'
 import './App.css'
 
+const ALL_ROLES = ['ADMIN', 'ENGINEER', 'VIEWER']
+const TECHNICAL_ROLES = ['ADMIN', 'ENGINEER']
+const ADMIN_ONLY = ['ADMIN']
+
 const navigation = [
-  { label: 'Overview', path: '/', icon: LayoutDashboard, section: 'OBSERVE' },
-  { label: 'Applications', path: '/applications', icon: Blocks },
-  { label: 'Logs', path: '/logs', icon: TerminalSquare },
-  { label: 'Incidents', path: '/incidents', icon: AlertCircle, badge: '3' },
-  { label: 'Root cause analysis', path: '/root-cause', icon: Sparkles },
-  { label: 'Distributed tracing', path: '/traces', icon: Waypoints },
-  { label: 'Metrics', path: '/metrics', icon: BarChart3 },
-  { label: 'AI assistant', path: '/assistant', icon: Zap, section: 'WORKSPACE' },
-  { label: 'Integrations', path: '/integrations', icon: GitBranch },
-  { label: 'Reports', path: '/reports', icon: BookOpenText },
+  { label: 'Overview', path: '/', icon: LayoutDashboard, section: 'OBSERVE', roles: ALL_ROLES },
+  { label: 'Applications', path: '/applications', icon: Blocks, roles: ALL_ROLES },
+  { label: 'Logs', path: '/logs', icon: TerminalSquare, roles: TECHNICAL_ROLES },
+  { label: 'Incidents', path: '/incidents', icon: AlertCircle, badge: '3', roles: ALL_ROLES },
+  { label: 'Root cause analysis', path: '/root-cause', icon: Sparkles, roles: TECHNICAL_ROLES },
+  { label: 'Distributed tracing', path: '/traces', icon: Waypoints, roles: TECHNICAL_ROLES },
+  { label: 'Metrics', path: '/metrics', icon: BarChart3, roles: TECHNICAL_ROLES },
+  { label: 'AI assistant', path: '/assistant', icon: Zap, section: 'WORKSPACE', roles: TECHNICAL_ROLES },
+  { label: 'Integrations', path: '/integrations', icon: GitBranch, roles: ADMIN_ONLY },
+  { label: 'Reports', path: '/reports', icon: BookOpenText, roles: ALL_ROLES },
+  { label: 'Team & access', path: '/users', icon: Users, roles: ADMIN_ONLY },
 ]
 
 const volume = [
@@ -62,15 +70,102 @@ const services = [
   { name: 'inventory-api', kind: 'REST API', latency: '68ms', rate: '186', health: 'healthy', x: 72, y: 69 },
 ]
 
+function getInitials(fullName) {
+  const parts = (fullName || '').trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return 'U'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
+}
+
+function RoleRoute({ allowedRoles, userRole, children }) {
+  if (!allowedRoles.includes(userRole)) {
+    return (
+      <div className="page-content">
+        <div className="panel" style={{ padding: 24, maxWidth: 520 }}>
+          <div className="eyebrow">ACCESS CONTROL</div>
+          <h2 style={{ margin: '6px 0 8px' }}>Permission required</h2>
+          <p style={{ color: 'var(--muted)', margin: '0 0 16px' }}>
+            Your current role ({userRole}) does not have access to this workspace section.
+          </p>
+          <Link to="/" className="button button-primary">Return to overview</Link>
+        </div>
+      </div>
+    )
+  }
+  return children
+}
+
 function App() {
+  const { user, organization, initializing, isAuthenticated, logout } = useAuth()
+  const [theme, setTheme] = useState(() => localStorage.getItem('tracelens-theme') || 'dark')
+  const location = useLocation()
+
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    localStorage.setItem('tracelens-theme', next)
+  }
+
+  const isAuthRoute = ['/login', '/register', '/forgot-password', '/reset-password'].includes(location.pathname)
+
+  if (initializing) {
+    return (
+      <div className={`theme-${theme} auth-shell`}>
+        <div className="panel" style={{ padding: '18px 24px', fontSize: 12, color: 'var(--muted)' }}>
+          Restoring TraceLens session...
+        </div>
+      </div>
+    )
+  }
+
+  if (isAuthRoute) {
+    if (isAuthenticated && (location.pathname === '/login' || location.pathname === '/register')) {
+      return <Navigate to="/" replace />
+    }
+    return (
+      <div className={`theme-${theme}`}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+        </Routes>
+      </div>
+    )
+  }
+
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace state={{ from: location }} />
+  }
+
+  return (
+    <AuthenticatedShell
+      user={user}
+      organization={organization}
+      theme={theme}
+      toggleTheme={toggleTheme}
+      onLogout={logout}
+    />
+  )
+}
+
+function AuthenticatedShell({ user, organization, theme, toggleTheme, onLogout }) {
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [theme, setTheme] = useState(() => localStorage.getItem('tracelens-theme') || 'dark')
   const [searchOpen, setSearchOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const location = useLocation()
   const reduceMotion = useReducedMotion()
-  const page = navigation.find(item => item.path === location.pathname)?.label ?? 'Overview'
+
+  const userRole = user?.role || 'VIEWER'
+  const visibleNavigation = useMemo(
+    () => navigation.filter(item => item.roles.includes(userRole)),
+    [userRole],
+  )
+  const page = visibleNavigation.find(item => item.path === location.pathname)?.label
+    ?? (location.pathname === '/settings' ? 'Settings' : 'Overview')
+  const orgName = organization?.name || user?.organizationName || 'Organization'
+  const initials = getInitials(user?.fullName)
 
   useEffect(() => {
     function handleShortcut(event) {
@@ -86,12 +181,6 @@ function App() {
     return () => window.removeEventListener('keydown', handleShortcut)
   }, [])
 
-  function toggleTheme() {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    setTheme(next)
-    localStorage.setItem('tracelens-theme', next)
-  }
-
   return (
     <div className={`app-shell theme-${theme}`}>
       {mobileOpen && <button className="mobile-backdrop" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
@@ -105,9 +194,17 @@ function App() {
             {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </button>
         </div>
-        {!collapsed && <button className="workspace-switch"><span className="workspace-avatar">A</span><span className="workspace-copy"><strong>Acme Platform</strong><small>Pro workspace</small></span><ChevronDown size={15} /></button>}
+        {!collapsed && (
+          <div className="workspace-switch" role="region" aria-label="Active organization">
+            <span className="workspace-avatar">{orgName[0]?.toUpperCase() || 'O'}</span>
+            <span className="workspace-copy">
+              <strong>{orgName}</strong>
+              <small>{userRole} access</small>
+            </span>
+          </div>
+        )}
         <nav className="side-nav" aria-label="Main navigation">
-          {navigation.map((item, index) => (
+          {visibleNavigation.map((item, index) => (
             <div key={item.path}>
               {item.section && <div className="nav-section">{!collapsed && item.section}</div>}
               <NavLink end={item.path === '/'} to={item.path} aria-label={item.label} title={collapsed ? item.label : undefined} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''} ${index > 0 && item.section ? 'section-start' : ''}`}>
@@ -125,13 +222,24 @@ function App() {
         </nav>
         {!collapsed && <div className="sidebar-bottom">
           <div className="plan-card"><div className="plan-heading"><span>Monthly events</span><span>72%</span></div><div className="plan-track"><span /></div><small>7.2M of 10M events</small></div>
-          <button className="profile-button"><span className="profile-avatar">JD</span><span className="profile-copy"><strong>Jordan Davis</strong><small>jordan@acme.io</small></span><MoreHorizontal size={17} /></button>
+          <div className="profile-row-wrap">
+            <Link to="/settings" className="profile-button" aria-label="Account settings">
+              <span className="profile-avatar">{initials}</span>
+              <span className="profile-copy">
+                <strong>{user?.fullName}</strong>
+                <small>{user?.email}</small>
+              </span>
+            </Link>
+            <button className="icon-button" onClick={onLogout} aria-label="Sign out" title="Sign out">
+              <LogOut size={16} />
+            </button>
+          </div>
         </div>}
       </aside>
 
       <main className="main-shell">
         <header className="topbar">
-          <div className="topbar-left"><button className="icon-button mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu size={19} /></button><div className="breadcrumbs"><span>Acme Platform</span><ChevronRight size={14} /><strong>{page}</strong></div></div>
+          <div className="topbar-left"><button className="icon-button mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu size={19} /></button><div className="breadcrumbs"><span>{orgName}</span><ChevronRight size={14} /><strong>{page}</strong></div></div>
           <div className="topbar-actions">
             <button className="search-trigger" onClick={() => setSearchOpen(true)}><Search size={15} /><span>Search anything...</span><kbd><Command size={10} /> K</kbd></button>
             <span className="topbar-divider" />
@@ -144,21 +252,22 @@ function App() {
           </div>
         </header>
         <motion.div key={location.pathname} className="page-scroll" initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.16 }}><Routes>
-          <Route path="/" element={<Dashboard />} />
+          <Route path="/" element={<Dashboard user={user} />} />
           <Route path="/applications" element={<Applications />} />
-          <Route path="/logs" element={<Logs />} />
+          <Route path="/logs" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><Logs /></RoleRoute>} />
           <Route path="/incidents" element={<Incidents />} />
-          <Route path="/root-cause" element={<RootCause />} />
-          <Route path="/traces" element={<Traces />} />
-          <Route path="/metrics" element={<Metrics />} />
-          <Route path="/assistant" element={<Assistant />} />
-          <Route path="/integrations" element={<Integrations />} />
+          <Route path="/root-cause" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><RootCause /></RoleRoute>} />
+          <Route path="/traces" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><Traces /></RoleRoute>} />
+          <Route path="/metrics" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><Metrics /></RoleRoute>} />
+          <Route path="/assistant" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><Assistant user={user} /></RoleRoute>} />
+          <Route path="/integrations" element={<RoleRoute allowedRoles={ADMIN_ONLY} userRole={userRole}><Integrations /></RoleRoute>} />
           <Route path="/reports" element={<Reports />} />
+          <Route path="/users" element={<RoleRoute allowedRoles={ADMIN_ONLY} userRole={userRole}><UsersPage /></RoleRoute>} />
           <Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={toggleTheme} />} />
-          <Route path="*" element={<Dashboard />} />
+          <Route path="*" element={<Dashboard user={user} />} />
         </Routes></motion.div>
       </main>
-      {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} />}
+      {searchOpen && <SearchModal items={visibleNavigation} onClose={() => setSearchOpen(false)} />}
     </div>
   )
 }
@@ -182,9 +291,10 @@ function downloadSampleCsv(filename, columns, rows) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function Dashboard() {
+function Dashboard({ user }) {
   const [range, setRange] = useState('Last 1 hour')
   const [showInsight, setShowInsight] = useState(true)
+  const firstName = (user?.fullName || '').trim().split(/\s+/)[0] || 'there'
   const metricCards = [
     { title: 'Total requests', value: '2.84M', change: '+12.8%', direction: 'up', tone: 'good', icon: Activity, color: 'blue', unit: 'req / hour' },
     { title: 'Error rate', value: '0.42%', change: '-0.08%', direction: 'down', tone: 'good', icon: AlertTriangle, color: 'red', unit: 'vs. 0.50% prior' },
@@ -194,7 +304,7 @@ function Dashboard() {
     { title: 'Healthy services', value: '18', suffix: '/ 21', change: '85.7%', direction: 'none', tone: 'neutral', icon: ShieldCheck, color: 'green', unit: '3 need attention' },
   ]
   return <div className="page-content dashboard-page">
-    <PageHeader eyebrow="SAMPLE TELEMETRY · LOCAL PREVIEW" title="Good morning, Jordan" description="Here's what's happening across your services." actions={<><DemoLabel /><label className="button button-secondary range-control"><Clock3 size={14} /><select aria-label="Time range" value={range} onChange={event => setRange(event.target.value)}><option>Last 1 hour</option><option>Last 6 hours</option><option>Last 24 hours</option></select><ChevronDown size={14} /></label><button className="button button-primary" onClick={() => downloadSampleCsv('tracelens-requests-demo.csv', ['time', 'requests_k', 'errors_k'], volume.map(row => [row.time, row.requests, row.errors]))}><Download size={14} />Export sample</button></>} />
+    <PageHeader eyebrow="SAMPLE TELEMETRY · LOCAL PREVIEW" title={`Welcome back, ${firstName}`} description="Here's what's happening across your services." actions={<><DemoLabel /><label className="button button-secondary range-control"><Clock3 size={14} /><select aria-label="Time range" value={range} onChange={event => setRange(event.target.value)}><option>Last 1 hour</option><option>Last 6 hours</option><option>Last 24 hours</option></select><ChevronDown size={14} /></label><button className="button button-primary" onClick={() => downloadSampleCsv('tracelens-requests-demo.csv', ['time', 'requests_k', 'errors_k'], volume.map(row => [row.time, row.requests, row.errors]))}><Download size={14} />Export sample</button></>} />
     <div className="status-banner"><span className="status-pulse" /><div><strong>Service degradation detected</strong><span>  ·  18 of 21 services healthy · 3 need attention</span></div><span className="status-updated">Sample status</span><Link to="/incidents" aria-label="View incidents"><ArrowRight size={15} /></Link></div>
     <div className="metric-grid">{metricCards.map((metric, i) => <MetricCard key={metric.title} metric={metric} index={i} />)}</div>
     <div className="dashboard-grid">
@@ -341,12 +451,13 @@ function Metrics() {
   </div>
 }
 
-function Assistant() {
+function Assistant({ user }) {
   const [question, setQuestion] = useState('')
   const [asked, setAsked] = useState([])
   const suggestions = ['Why did my application fail?', 'What caused the latency increase?', 'Which service has the most errors?', 'Explain a stack trace']
+  const initials = getInitials(user?.fullName)
   return <div className="page-content assistant-page"><PageHeader eyebrow="TRACE INTELLIGENCE" title="AI assistant" description="Ask questions about your system and investigate with evidence." actions={<DemoLabel />} />
-    <div className="assistant-layout"><aside className="panel assistant-history"><div className="history-heading"><strong>Conversations</strong><button className="icon-button small-icon" aria-label="New conversation" onClick={() => setAsked([])}><Plus size={16} /></button></div><button className="history-item active"><Sparkles size={14} /><span><strong>Checkout failures</strong><small>Today · Demo context</small></span></button><button className="history-item"><Activity size={14} /><span><strong>Latency investigation</strong><small>Yesterday · Demo context</small></span></button><div className="assistant-api-note"><AlertTriangle size={14} /><span>AI is not connected. Questions will not be sent or answered.</span></div></aside><section className="panel assistant-chat"><div className="chat-top"><div className="ai-orb"><Sparkles size={16} /></div><div><strong>TraceLens AI</strong><small>Evidence-grounded assistant · unavailable</small></div><span className="health-pill degraded"><i />Not connected</span></div><div className="chat-content"><div className="assistant-welcome"><div className="ai-orb large"><Sparkles size={20} /></div><h2>Investigate with context</h2><p>Connect an AI backend to analyze incidents, logs, traces, and service health. No responses are fabricated in this preview.</p></div><div className="suggestion-grid">{suggestions.map(s => <button key={s} onClick={() => setQuestion(s)}><span>{s}</span><ArrowUpRight size={14} /></button>)}</div>{asked.map((q, i) => <div className="chat-message user-message" key={`${q}-${i}`}><span className="profile-avatar">JD</span><p>{q}</p></div>)}</div><form className="chat-input" onSubmit={e => { e.preventDefault(); if (question.trim()) { setAsked([...asked, question.trim()]); setQuestion('') } }}><input value={question} onChange={e => setQuestion(e.target.value)} placeholder="Ask a question about your system..." /><button type="submit" className="button button-primary" disabled={!question.trim()}><ArrowRight size={15} /> Send</button></form></section></div>
+    <div className="assistant-layout"><aside className="panel assistant-history"><div className="history-heading"><strong>Conversations</strong><button className="icon-button small-icon" aria-label="New conversation" onClick={() => setAsked([])}><Plus size={16} /></button></div><button className="history-item active"><Sparkles size={14} /><span><strong>Checkout failures</strong><small>Today · Demo context</small></span></button><button className="history-item"><Activity size={14} /><span><strong>Latency investigation</strong><small>Yesterday · Demo context</small></span></button><div className="assistant-api-note"><AlertTriangle size={14} /><span>AI is not connected. Questions will not be sent or answered.</span></div></aside><section className="panel assistant-chat"><div className="chat-top"><div className="ai-orb"><Sparkles size={16} /></div><div><strong>TraceLens AI</strong><small>Evidence-grounded assistant · unavailable</small></div><span className="health-pill degraded"><i />Not connected</span></div><div className="chat-content"><div className="assistant-welcome"><div className="ai-orb large"><Sparkles size={20} /></div><h2>Investigate with context</h2><p>Connect an AI backend to analyze incidents, logs, traces, and service health. No responses are fabricated in this preview.</p></div><div className="suggestion-grid">{suggestions.map(s => <button key={s} onClick={() => setQuestion(s)}><span>{s}</span><ArrowUpRight size={14} /></button>)}</div>{asked.map((q, i) => <div className="chat-message user-message" key={`${q}-${i}`}><span className="profile-avatar">{initials}</span><p>{q}</p></div>)}</div><form className="chat-input" onSubmit={e => { e.preventDefault(); if (question.trim()) { setAsked([...asked, question.trim()]); setQuestion('') } }}><input value={question} onChange={e => setQuestion(e.target.value)} placeholder="Ask a question about your system..." /><button type="submit" className="button button-primary" disabled={!question.trim()}><ArrowRight size={15} /> Send</button></form></section></div>
     <div className="data-disclaimer"><CircleHelp size={13} /> Questions are kept in this local UI session only and are not sent to an AI service.</div>
   </div>
 }
@@ -417,12 +528,133 @@ function Reports() {
 }
 
 function SettingsPage({ theme, onThemeChange }) {
-  return <div className="page-content"><PageHeader eyebrow="WORKSPACE PREFERENCES" title="Settings" description="Manage workspace preferences and environment connections." actions={<DemoLabel />} /><div className="settings-layout"><aside className="panel settings-nav">{['General', 'Appearance', 'Applications', 'Notifications', 'API & access'].map((s, i) => <a href={`#${s.toLowerCase().replaceAll(' ', '-')}`} className={i === 0 ? 'selected' : ''} key={s}>{s}</a>)}</aside><div className="settings-content"><section className="panel settings-section-card" id="general"><div><h2>Workspace</h2><p>Basic information about your TraceLens workspace.</p></div><div className="settings-field"><label>Workspace name</label><input defaultValue="Acme Platform" /><small>Used across the workspace and notification messages.</small></div><div className="settings-field"><label>API connection</label><div className={`connection-state ${apiConfigured ? 'connected' : ''}`}><span className={`status-dot ${apiConfigured ? 'green-dot' : 'yellow-dot'}`} />{apiConfigured ? 'Base URL configured; endpoints not verified' : 'No API base URL configured'}<code>{apiConfigured ? import.meta.env.VITE_API_BASE_URL : 'VITE_API_BASE_URL — unset'}</code></div><small>API contracts are not available in this repository yet.</small></div></section><section className="panel settings-section-card" id="appearance"><div><h2>Appearance</h2><p>Choose your preferred interface theme.</p></div><button className="appearance-option" onClick={onThemeChange}><span className="appearance-preview"><span /></span><span><strong>{theme === 'dark' ? 'Dark mode' : 'Light mode'}</strong><small>Switch to {theme === 'dark' ? 'light' : 'dark'} theme</small></span><span className="appearance-radio selected"><i /></span></button></section><section className="panel settings-section-card" id="notifications"><div><h2>Notifications</h2><p>Choose how this workspace notifies you.</p></div><div className="setting-toggle-row"><span><strong>Critical incident alerts</strong><small>Notify when a critical incident is detected</small></span><button className="toggle-switch on" aria-label="Toggle critical alerts" onClick={e => e.currentTarget.classList.toggle('on')}><i /></button></div></section><div className="settings-save"><span>Changes in this preview are local only.</span><button className="button button-primary" onClick={e => { e.currentTarget.textContent = 'Saved locally' }}>Save changes</button></div></div></div></div>
+  const { user, organization, updateUserState, logout } = useAuth()
+  const [fullName, setFullName] = useState(user?.fullName || '')
+  const [profileSaving, setProfileSaving] = useState(false)
+  const [profileMessage, setProfileMessage] = useState('')
+  const [profileError, setProfileError] = useState('')
+
+  const [currentPassword, setCurrentPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [passwordSaving, setPasswordSaving] = useState(false)
+  const [passwordMessage, setPasswordMessage] = useState('')
+  const [passwordError, setPasswordError] = useState('')
+
+  useEffect(() => {
+    setFullName(user?.fullName || '')
+  }, [user?.fullName])
+
+  async function handleProfileSave(event) {
+    event.preventDefault()
+    setProfileError('')
+    setProfileMessage('')
+    setProfileSaving(true)
+    try {
+      const response = await userApi.updateMe({ fullName: fullName.trim() })
+      updateUserState(response.data)
+      setProfileMessage('Profile updated.')
+    } catch (err) {
+      setProfileError(extractApiError(err, 'Unable to update profile.').message)
+    } finally {
+      setProfileSaving(false)
+    }
+  }
+
+  async function handleChangePassword(event) {
+    event.preventDefault()
+    setPasswordError('')
+    setPasswordMessage('')
+    setPasswordSaving(true)
+    try {
+      const response = await userApi.changePassword({ currentPassword, newPassword })
+      setPasswordMessage(response.message || 'Password updated successfully.')
+      setCurrentPassword('')
+      setNewPassword('')
+    } catch (err) {
+      setPasswordError(extractApiError(err, 'Unable to change password.').message)
+    } finally {
+      setPasswordSaving(false)
+    }
+  }
+
+  return (
+    <div className="page-content">
+      <PageHeader eyebrow="WORKSPACE PREFERENCES" title="Settings" description="Manage your profile, security, and appearance preferences." actions={<button className="button button-secondary" onClick={logout}><LogOut size={14} /> Sign out</button>} />
+      <div className="settings-layout">
+        <aside className="panel settings-nav">
+          {['Profile', 'Security', 'Workspace', 'Appearance', 'Notifications'].map((s, i) => (
+            <a href={`#${s.toLowerCase()}`} className={i === 0 ? 'selected' : ''} key={s}>{s}</a>
+          ))}
+        </aside>
+        <div className="settings-content">
+          <section className="panel settings-section-card" id="profile">
+            <div><h2>Profile</h2><p>Update your personal display name within {organization?.name || 'your organization'}.</p></div>
+            <form onSubmit={handleProfileSave}>
+              <div className="settings-field">
+                <label htmlFor="profile-fullname">Full name</label>
+                <input id="profile-fullname" required minLength={2} maxLength={120} value={fullName} onChange={e => setFullName(e.target.value)} />
+              </div>
+              <div className="settings-field">
+                <label>Email</label>
+                <input value={user?.email || ''} disabled />
+                <small>Role: {user?.role} · Status: {user?.accountStatus}</small>
+              </div>
+              {profileError && <p className="text-red" style={{ marginTop: 10 }}>{profileError}</p>}
+              {profileMessage && <p style={{ color: '#59c994', marginTop: 10 }}>{profileMessage}</p>}
+              <div className="settings-save" style={{ marginTop: 14 }}>
+                <button type="submit" className="button button-primary" disabled={profileSaving}>
+                  {profileSaving ? 'Saving...' : 'Save profile'}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="panel settings-section-card" id="security">
+            <div><h2>Change password</h2><p>Changing your password invalidates active refresh sessions.</p></div>
+            <form onSubmit={handleChangePassword}>
+              <div className="settings-field">
+                <label htmlFor="current-password">Current password</label>
+                <input id="current-password" type="password" required value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
+              </div>
+              <div className="settings-field">
+                <label htmlFor="new-password">New password</label>
+                <input id="new-password" type="password" required minLength={8} maxLength={128} value={newPassword} onChange={e => setNewPassword(e.target.value)} />
+                <small>8–128 characters with uppercase, lowercase, digit, and special character.</small>
+              </div>
+              {passwordError && <p className="text-red" style={{ marginTop: 10 }}>{passwordError}</p>}
+              {passwordMessage && <p style={{ color: '#59c994', marginTop: 10 }}>{passwordMessage}</p>}
+              <div className="settings-save" style={{ marginTop: 14 }}>
+                <button type="submit" className="button button-primary" disabled={passwordSaving}>
+                  {passwordSaving ? 'Updating...' : 'Update password'}
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="panel settings-section-card" id="workspace">
+            <div><h2>Workspace</h2><p>Organization identity and API connection status.</p></div>
+            <div className="settings-field"><label>Organization</label><input value={organization?.name || ''} disabled /></div>
+            <div className="settings-field"><label>API connection</label><div className={`connection-state ${apiConfigured ? 'connected' : ''}`}><span className={`status-dot ${apiConfigured ? 'green-dot' : 'yellow-dot'}`} />{apiConfigured ? 'Base URL configured' : 'Using Vite dev proxy (/api)'}<code>{apiConfigured ? import.meta.env.VITE_API_BASE_URL : 'proxy -> http://localhost:8080'}</code></div></div>
+          </section>
+
+          <section className="panel settings-section-card" id="appearance">
+            <div><h2>Appearance</h2><p>Choose your preferred interface theme.</p></div>
+            <button className="appearance-option" onClick={onThemeChange}><span className="appearance-preview"><span /></span><span><strong>{theme === 'dark' ? 'Dark mode' : 'Light mode'}</strong><small>Switch to {theme === 'dark' ? 'light' : 'dark'} theme</small></span><span className="appearance-radio selected"><i /></span></button>
+          </section>
+
+          <section className="panel settings-section-card" id="notifications">
+            <div><h2>Notifications</h2><p>Choose how this workspace notifies you.</p></div>
+            <div className="setting-toggle-row"><span><strong>Critical incident alerts</strong><small>Notify when a critical incident is detected</small></span><button className="toggle-switch on" aria-label="Toggle critical alerts" onClick={e => e.currentTarget.classList.toggle('on')}><i /></button></div>
+          </section>
+        </div>
+      </div>
+    </div>
+  )
 }
 
-function SearchModal({ onClose }) {
+function SearchModal({ items, onClose }) {
   const [query, setQuery] = useState('')
-  const results = useMemo(() => navigation.filter(n => n.label.toLowerCase().includes(query.toLowerCase())), [query])
+  const results = useMemo(() => items.filter(n => n.label.toLowerCase().includes(query.toLowerCase())), [items, query])
   return <div className="modal-backdrop" role="presentation" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="command-modal" role="dialog" aria-modal="true" aria-label="Global search"><div className="command-input"><Search size={17} /><input autoFocus placeholder="Search pages..." value={query} onChange={e => setQuery(e.target.value)} /><kbd>ESC</kbd><button className="icon-button small-icon" aria-label="Close search" onClick={onClose}><X size={15} /></button></div><div className="command-results"><small>{query ? 'RESULTS' : 'QUICK NAVIGATION'}</small>{results.map(item => <NavLink key={item.path} to={item.path} onClick={onClose}><item.icon size={16} /><span>{item.label}</span><ArrowUpRight size={13} /></NavLink>)}{results.length === 0 && <p>No pages found for “{query}”</p>}</div><div className="command-foot"><span><kbd>↑</kbd><kbd>↓</kbd> to navigate</span><span><kbd>↵</kbd> to select</span><span><kbd>esc</kbd> to close</span></div></section></div>
 }
 
