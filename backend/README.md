@@ -2,30 +2,30 @@
 
 Spring Boot modular monolith backend for **TraceLens** — AI-Powered Software Failure Detection and Root Cause Analysis Platform.
 
-## Architecture (Phase 0 Foundation)
+## Architecture
 
 - **Architecture style**: Modular Monolith (`com.tracelens`)
 - **Runtime**: Java 17, Spring Boot 3.4.6, Maven
 - **Data & Migrations**: PostgreSQL 16, Spring Data JPA (`ddl-auto: validate`), Flyway (`classpath:db/migration`)
-- **API & Cross-Cutting**: Versioned REST API (`/api/v1`), centralized `@RestControllerAdvice` exception handling, standardized `ApiResponse` & `PagedResponse` envelopes, CORS configuration for the Vite frontend, and request correlation (`X-Request-Id` + SLF4J MDC).
+- **Security**: Spring Security (stateless), HS256 JWT access tokens, SHA-256 hashed refresh tokens with family-based rotation and reuse detection, HttpOnly refresh cookies (`X-Auth-Transport: cookie`) + JSON body fallback for API clients, BCrypt (strength 12), method-level RBAC (`ADMIN`, `ENGINEER`, `VIEWER`), organization-level multi-tenant isolation (`OrganizationAccessValidator`), and fixed-window login brute-force rate limiting.
 
 ### Package Layout
 
 ```text
 com.tracelens
-├── controller      # REST controllers (HealthController in Phase 0)
+├── controller      # REST controllers (HealthController, auth/*, user/*)
 ├── commons
 │   ├── config      # AppProperties, CorsConfig
 │   ├── exception   # ErrorCode, BaseException hierarchy, GlobalExceptionHandler
 │   ├── constants   # ApiConstants
-│   ├── util        # PaginationUtils, RequestCorrelationFilter
-│   └── validation  # Shared validation annotations/helpers (reserved for next phases)
-├── service         # Business services (HealthService in Phase 0)
-├── repository      # Spring Data JPA repositories (reserved for next phases)
-├── entity          # JPA entities (reserved for next phases)
-├── request         # Incoming request DTOs (reserved for next phases)
-├── response        # Outgoing response DTOs (ApiResponse, ApiError, PagedResponse, HealthResponse)
-└── security        # Security configuration and filters (reserved for auth phase)
+│   ├── util        # PaginationUtils, RequestCorrelationFilter, TokenHashUtils
+│   └── validation  # @StrongPassword validator
+├── service         # Business logic (HealthService, auth/*, user/*)
+├── repository      # Spring Data JPA repositories (auth/*, user/*)
+├── entity          # JPA entities (auth/*, user/*)
+├── request         # Incoming request DTOs (auth/*, user/*)
+├── response        # Outgoing response DTOs (ApiResponse, ApiError, PagedResponse, auth/*, user/*)
+└── security        # SecurityConfig, JwtTokenProvider, JwtAuthenticationFilter, UserPrincipal, handlers
 ```
 
 ## Prerequisites
@@ -38,25 +38,21 @@ com.tracelens
 
 ### 1. Configure environment variables
 
-Create a local `.env` file in `backend/` from `.env.example` (never commit `.env`):
+Create `backend/.env` from `backend/.env.example` (never commit `.env`):
 
 ```sh
 cd backend
 cp .env.example .env
 ```
 
-Set `DB_PASSWORD` and review `DB_URL`, `DB_USERNAME`, `CORS_ALLOWED_ORIGINS`, and `SPRING_PROFILES_ACTIVE` (`dev` or `prod`).
+Set `DB_PASSWORD` and `JWT_SECRET` (at least 32 bytes / 256 bits, e.g., `openssl rand -base64 48`).
 
 ### 2. Start PostgreSQL
-
-Using Docker Compose:
 
 ```sh
 cd backend
 docker compose --env-file .env up -d
 ```
-
-Or point `DB_URL`, `DB_USERNAME`, and `DB_PASSWORD` to an existing PostgreSQL 16 instance containing the `tracelens` database.
 
 ### 3. Build and run automated tests
 
@@ -67,7 +63,7 @@ mvn test
 
 ### 4. Run the application
 
-Load the environment variables from `.env` and start Spring Boot:
+Load `.env` into your shell environment and start Spring Boot:
 
 PowerShell:
 
@@ -81,26 +77,27 @@ Get-Content .env | ForEach-Object {
 mvn spring-boot:run
 ```
 
-Bash:
+Flyway applies `V1__init_foundation.sql` and `V2__auth_and_users.sql` automatically at startup, and Hibernate validates the schema (`ddl-auto: validate`).
 
-```sh
-cd backend
-set -a && source .env && set +a
-mvn spring-boot:run
-```
+## Implemented Endpoints
 
-Flyway applies `V1__init_foundation.sql` automatically at startup, and Hibernate validates the schema (`ddl-auto: validate`).
+### Health
+- `GET /api/v1/health`
+- `GET /actuator/health`
 
-## Verify Health Endpoints
+### Authentication (`/api/v1/auth`)
+- `POST /api/v1/auth/register` — Creates organization + active `ADMIN` user, returns JWT access token + HttpOnly refresh cookie.
+- `POST /api/v1/auth/login` — Authenticates email/password via `AuthenticationManager` with rate limiting.
+- `POST /api/v1/auth/refresh` — Rotates refresh token and detects revoked-token reuse.
+- `POST /api/v1/auth/logout` — Revokes refresh token family and clears refresh cookie (access tokens expire at configured `exp`).
+- `POST /api/v1/auth/forgot-password` — Generates hashed short-lived single-use reset token with generic non-enumerating response.
+- `POST /api/v1/auth/reset-password` — Validates reset token, updates BCrypt password, revokes active refresh sessions.
 
-- **Application Health API**:
-
-```sh
-curl -i http://localhost:8080/api/v1/health
-```
-
-- **Spring Boot Actuator Health**:
-
-```sh
-curl -i http://localhost:8080/actuator/health
-```
+### Users & Admin Management (`/api/v1/users`)
+- `GET /api/v1/users/me` — Current authenticated user profile.
+- `PUT /api/v1/users/me` — Update current user's `fullName`.
+- `PUT /api/v1/users/me/change-password` — Verify current password, update password, revoke active refresh sessions.
+- `GET /api/v1/users` (`ADMIN`) — Paginated users scoped strictly to caller's organization.
+- `GET /api/v1/users/{id}` (`ADMIN`) — Organization-isolated user details.
+- `PUT /api/v1/users/{id}/role` (`ADMIN`) — Update role (`ADMIN`, `ENGINEER`, `VIEWER`) while preserving at least one active admin.
+- `PUT /api/v1/users/{id}/status` (`ADMIN`) — Activate/deactivate user (blocks self-deactivation and final-admin deactivation; revokes refresh tokens on disable).
