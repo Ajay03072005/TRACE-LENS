@@ -20,6 +20,7 @@ import com.tracelens.response.application.ApplicationApiKeyResponse;
 import com.tracelens.response.application.ApplicationHealthResponse;
 import com.tracelens.response.application.ApplicationResponse;
 import com.tracelens.response.application.IntegrationResponse;
+import com.tracelens.security.apikey.ApiKeyAuthenticationFilter;
 import com.tracelens.security.config.SecurityConfig;
 import com.tracelens.security.filter.JwtAuthenticationFilter;
 import com.tracelens.security.handler.RestAccessDeniedHandler;
@@ -89,6 +90,8 @@ class ApplicationControllerSecurityTest {
     private IntegrationService integrationService;
     @MockitoBean
     private CustomUserDetailsService customUserDetailsService;
+    @MockitoBean
+    private ApiKeyAuthenticationFilter apiKeyAuthenticationFilter;
 
     private UserPrincipal principal(RoleName role) {
         return new UserPrincipal(

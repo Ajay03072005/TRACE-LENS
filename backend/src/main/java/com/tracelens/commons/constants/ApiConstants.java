@@ -10,6 +10,7 @@ public final class ApiConstants {
     public static final String AUTH_BASE_PATH = API_V1_PREFIX + "/auth";
     public static final String USERS_BASE_PATH = API_V1_PREFIX + "/users";
     public static final String APPLICATIONS_BASE_PATH = API_V1_PREFIX + "/applications";
+    public static final String INGEST_BASE_PATH = API_V1_PREFIX + "/ingest";
 
     public static final String REQUEST_ID_HEADER = "X-Request-Id";
     public static final String AUTH_TRANSPORT_HEADER = "X-Auth-Transport";

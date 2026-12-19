@@ -11,7 +11,8 @@ import java.util.List;
 public record AppProperties(
         Cors cors,
         Pagination pagination,
-        Security security
+        Security security,
+        Ingestion ingestion
 ) {
 
     public record Cors(
@@ -66,5 +67,13 @@ public record AppProperties(
                 String encryptionKey
         ) {
         }
+    }
+
+    public record Ingestion(
+            int maxBatchSize,
+            int maxPayloadBytes,
+            int rateLimitMaxRequests,
+            long rateLimitWindowSeconds
+    ) {
     }
 }

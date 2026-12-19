@@ -8,8 +8,8 @@ Spring Boot modular monolith backend for **TraceLens** — AI-Powered Software F
 - **Runtime**: Java 17, Spring Boot 3.4.6, Maven
 - **Data & Migrations**: PostgreSQL 16, Spring Data JPA (`ddl-auto: validate`), Flyway (`classpath:db/migration`)
 - **Security**:
-  - **User Authentication**: Stateless Spring Security, HS256 JWT access tokens, SHA-256 hashed refresh tokens with family-based rotation and reuse detection, HttpOnly refresh cookies (`X-Auth-Transport: cookie`) + JSON body fallback, BCrypt (strength 12), method-level RBAC (`ADMIN`, `ENGINEER`, `VIEWER`), organization-level multi-tenant isolation (`OrganizationAccessValidator`), and fixed-window login brute-force rate limiting.
-  - **Application API Keys (Phase 3 Preparation)**: Separate `ApiKeyAuthenticationService` validating `tl_live_...` high-entropy keys by SHA-256 hash lookup, status/expiration checks, active-application verification, and `last_used_at` tracking without interfering with user JWT authentication.
+  - **User Authentication (`SecurityFilterChain` `@Order(2)`)**: Stateless Spring Security, HS256 JWT access tokens, SHA-256 hashed refresh tokens with family-based rotation and reuse detection, HttpOnly refresh cookies (`X-Auth-Transport: cookie`) + JSON body fallback, BCrypt (strength 12), method-level RBAC (`ADMIN`, `ENGINEER`, `VIEWER`), organization-level multi-tenant isolation (`OrganizationAccessValidator`), and fixed-window login brute-force rate limiting.
+  - **Telemetry Ingestion Authentication (`SecurityFilterChain` `@Order(1)` for `/api/v1/ingest/**`)**: Separate `ApiKeyAuthenticationFilter` + `ApiKeyAuthenticationService` authenticating `tl_live_...` keys via `X-TraceLens-Key` (or `Authorization: ApiKey ...`) by SHA-256 hash lookup, revocation/expiration checks, active-application checks, `last_used_at` tracking, and per-key rate limiting. User JWT Bearer tokens are not accepted on ingestion endpoints, and API keys are not accepted on user endpoints.
   - **Integration Credentials**: Sensitive fields inside integration configuration JSON are encrypted at rest with AES-256-GCM (`IntegrationSecretCipher`) using `INTEGRATION_ENCRYPTION_KEY` and masked in all API responses.
 
 ### Package Layout
@@ -20,7 +20,8 @@ com.tracelens
 │   ├── HealthController.java
 │   ├── auth/
 │   ├── user/
-│   └── application/        # ApplicationController, ApplicationApiKeyController, ApplicationIntegrationController
+│   ├── application/
+│   └── ingestion/          # TelemetryIngestionController (/api/v1/ingest/logs, /metrics, /traces)
 ├── commons
 │   ├── config/             # AppProperties, CorsConfig
 │   ├── exception/          # ErrorCode, BaseException hierarchy, GlobalExceptionHandler
@@ -31,30 +32,35 @@ com.tracelens
 │   ├── HealthService.java
 │   ├── auth/
 │   ├── user/
-│   └── application/        # ApplicationService, ApplicationApiKeyService, ApiKeyAuthenticationService, IntegrationService, IntegrationSecretCipher, ApplicationConnectionStatusService
+│   ├── application/
+│   └── ingestion/          # LogIngestionService, MetricIngestionService, TraceIngestionService, TelemetryIngestionSupport, IngestionRateLimiterService
 ├── repository
 │   ├── auth/
 │   ├── user/
-│   └── application/        # ApplicationRepository, ApplicationApiKeyRepository, IntegrationRepository
+│   ├── application/
+│   └── telemetry/          # TelemetryLogRepository, TelemetryMetricRepository, TelemetryTraceRepository, TelemetrySpanRepository
 ├── entity
 │   ├── auth/
 │   ├── user/
-│   └── application/        # Application, ApplicationApiKey, Integration, status/type enums
+│   ├── application/
+│   └── telemetry/          # TelemetryLog, TelemetryMetric, TelemetryTrace, TelemetrySpan, LogLevel, MetricType, SpanStatus
 ├── request
 │   ├── auth/
 │   ├── user/
-│   └── application/
+│   ├── application/
+│   └── ingestion/          # LogEventRequest, MetricEventRequest, TraceSpanEventRequest
 ├── response
 │   ├── auth/
 │   ├── user/
-│   └── application/
+│   ├── application/
+│   └── ingestion/          # TelemetryIngestionResponse, IngestionRecordError
 └── security
     ├── config/
     ├── filter/
     ├── jwt/
     ├── principal/
     ├── handler/
-    └── apikey/             # ApplicationApiKeyContext
+    └── apikey/             # ApplicationApiKeyContext, ApiKeyAuthenticationToken, ApiKeyAuthenticationFilter
 ```
 
 ## Prerequisites
@@ -74,7 +80,7 @@ cd backend
 cp .env.example .env
 ```
 
-Set `DB_PASSWORD`, `JWT_SECRET`, and `INTEGRATION_ENCRYPTION_KEY` (each secret requires at least 32 bytes / 256 bits, e.g., `openssl rand -base64 48`).
+Set `DB_PASSWORD`, `JWT_SECRET`, and `INTEGRATION_ENCRYPTION_KEY` (each secret requires at least 32 bytes / 256 bits, e.g., `openssl rand -base64 48`). Review ingestion limits (`INGESTION_MAX_BATCH_SIZE`, `INGESTION_MAX_PAYLOAD_BYTES`, `INGESTION_RATE_LIMIT_MAX_REQUESTS`, `INGESTION_RATE_LIMIT_WINDOW_SECONDS`).
 
 ### 2. Start PostgreSQL
 
@@ -92,8 +98,6 @@ mvn test
 
 ### 4. Run the application
 
-Load `.env` into your shell environment and start Spring Boot:
-
 PowerShell:
 
 ```powershell
@@ -106,48 +110,125 @@ Get-Content .env | ForEach-Object {
 mvn spring-boot:run
 ```
 
-Flyway applies `V1__init_foundation.sql`, `V2__auth_and_users.sql`, and `V3__applications_and_integrations.sql` automatically at startup, and Hibernate validates the schema (`ddl-auto: validate`).
+Flyway applies `V1__init_foundation.sql`, `V2__auth_and_users.sql`, `V3__applications_and_integrations.sql`, and `V4__telemetry_ingestion.sql` automatically at startup, and Hibernate validates the schema (`ddl-auto: validate`).
 
-## Implemented Endpoints
+---
 
-### Health
-- `GET /api/v1/health`
-- `GET /actuator/health`
+## Telemetry Ingestion API (Phase 3)
 
-### Authentication (`/api/v1/auth`)
-- `POST /api/v1/auth/register`
-- `POST /api/v1/auth/login`
-- `POST /api/v1/auth/refresh`
-- `POST /api/v1/auth/logout`
-- `POST /api/v1/auth/forgot-password`
-- `POST /api/v1/auth/reset-password`
+All `/api/v1/ingest/**` endpoints require an active application API key passed in `X-TraceLens-Key: tl_live_...` (or `Authorization: ApiKey tl_live_...`). Every ingested record's `applicationId` must match the application that owns the API key.
 
-### Users & Admin Management (`/api/v1/users`)
-- `GET /api/v1/users/me`
-- `PUT /api/v1/users/me`
-- `PUT /api/v1/users/me/change-password`
-- `GET /api/v1/users` (`ADMIN`)
-- `GET /api/v1/users/{id}` (`ADMIN`)
-- `PUT /api/v1/users/{id}/role` (`ADMIN`)
-- `PUT /api/v1/users/{id}/status` (`ADMIN`)
+Each endpoint accepts either a single JSON event object, a JSON array of events, or a wrapper object (`{ "logs": [...] }`, `{ "metrics": [...] }`, `{ "spans": [...] }`, or `{ "events": [...] }`).
 
-### Applications, API Keys & Integrations (`/api/v1/applications`)
-- `POST /api/v1/applications` (`ADMIN`) — Register application in caller's organization.
-- `GET /api/v1/applications` (`ADMIN`, `ENGINEER`, `VIEWER`) — Paginated, filterable application listing with computed connection status.
-- `GET /api/v1/applications/{id}` (`ADMIN`, `ENGINEER`, `VIEWER`) — Organization-scoped application details.
-- `PUT /api/v1/applications/{id}` (`ADMIN`) — Update application metadata.
-- `PATCH /api/v1/applications/{id}/status` (`ADMIN`) — Activate, deactivate, or archive application (archiving revokes active API keys).
-- `DELETE /api/v1/applications/{id}` (`ADMIN`) — Safe archival when historical keys/integrations/ingestion exist; deletes only when unreferenced.
-- `GET /api/v1/applications/{id}/health` (`ADMIN`, `ENGINEER`, `VIEWER`) — Real connection status evaluation.
-- `GET /api/v1/applications/{id}/activity` (`ADMIN`, `ENGINEER`, `VIEWER`) — Recorded lifecycle and key/integration activity events.
-- `POST /api/v1/applications/{id}/api-keys` (`ADMIN`) — Generate high-entropy API key (plaintext returned once).
-- `GET /api/v1/applications/{id}/api-keys` (`ADMIN`, `ENGINEER`) — List masked API keys.
-- `GET /api/v1/applications/{id}/api-keys/{keyId}` (`ADMIN`, `ENGINEER`) — Masked API key details.
-- `POST /api/v1/applications/{id}/api-keys/{keyId}/rotate` (`ADMIN`) — Revoke existing key and issue new key (plaintext returned once).
-- `DELETE /api/v1/applications/{id}/api-keys/{keyId}` (`ADMIN`) — Revoke API key.
-- `POST /api/v1/applications/{id}/integrations` (`ADMIN`) — Register integration with AES-256-GCM encrypted credentials.
-- `GET /api/v1/applications/{id}/integrations` (`ADMIN`, `ENGINEER`, `VIEWER`) — Paginated integration listing with masked secrets.
-- `GET /api/v1/applications/{id}/integrations/{integrationId}` (`ADMIN`, `ENGINEER`, `VIEWER`) — Masked integration details.
-- `PUT /api/v1/applications/{id}/integrations/{integrationId}` (`ADMIN`) — Update integration configuration (preserving masked secrets).
-- `PATCH /api/v1/applications/{id}/integrations/{integrationId}/status` (`ADMIN`) — Update lifecycle status (`CONFIGURED`, `DISCONNECTED`, `ERROR`, `DISABLED`).
-- `DELETE /api/v1/applications/{id}/integrations/{integrationId}` (`ADMIN`) — Delete integration.
+### 1. Log Ingestion — `POST /api/v1/ingest/logs`
+
+Supported levels: `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`.
+
+```sh
+curl -i -X POST http://localhost:8080/api/v1/ingest/logs \
+  -H "Content-Type: application/json" \
+  -H "X-TraceLens-Key: tl_live_YOUR_KEY" \
+  -d '{
+    "logs": [
+      {
+        "timestamp": "2026-12-19T12:00:00Z",
+        "level": "ERROR",
+        "message": "Payment provider timed out after 3000ms",
+        "loggerName": "com.acme.checkout.PaymentClient",
+        "serviceName": "checkout-api",
+        "environment": "PRODUCTION",
+        "applicationId": "00000000-0000-0000-0000-000000000000",
+        "traceId": "tr_8f2a91c4",
+        "spanId": "sp_child_1",
+        "metadata": {
+          "httpStatus": 504,
+          "attempt": 2
+        }
+      }
+    ]
+  }'
+```
+
+### 2. Metrics Ingestion — `POST /api/v1/ingest/metrics`
+
+Supported metric types: `COUNTER`, `GAUGE`, `HISTOGRAM`, `SUMMARY`.
+
+```sh
+curl -i -X POST http://localhost:8080/api/v1/ingest/metrics \
+  -H "Content-Type: application/json" \
+  -H "X-TraceLens-Key: tl_live_YOUR_KEY" \
+  -d '{
+    "metrics": [
+      {
+        "metricName": "http.server.requests",
+        "metricType": "COUNTER",
+        "value": 124.0,
+        "timestamp": "2026-12-19T12:00:00Z",
+        "unit": "count",
+        "serviceName": "checkout-api",
+        "environment": "PRODUCTION",
+        "applicationId": "00000000-0000-0000-0000-000000000000",
+        "labels": {
+          "method": "POST",
+          "status": "500"
+        }
+      }
+    ]
+  }'
+```
+
+### 3. Distributed Trace Ingestion — `POST /api/v1/ingest/traces`
+
+Supported statuses: `OK`, `ERROR`, `UNSET`. Duplicate `(applicationId, traceId, spanId)` spans are rejected safely without failing valid spans in the same batch.
+
+```sh
+curl -i -X POST http://localhost:8080/api/v1/ingest/traces \
+  -H "Content-Type: application/json" \
+  -H "X-TraceLens-Key: tl_live_YOUR_KEY" \
+  -d '{
+    "spans": [
+      {
+        "traceId": "tr_8f2a91c4",
+        "spanId": "sp_root",
+        "operationName": "POST /v1/checkout",
+        "serviceName": "api-gateway",
+        "startTime": "2026-12-19T12:00:00.000Z",
+        "endTime": "2026-12-19T12:00:00.842Z",
+        "duration": 842,
+        "status": "OK",
+        "applicationId": "00000000-0000-0000-0000-000000000000"
+      },
+      {
+        "traceId": "tr_8f2a91c4",
+        "spanId": "sp_child_1",
+        "parentSpanId": "sp_root",
+        "operationName": "payment.authorize",
+        "serviceName": "payment-gateway",
+        "startTime": "2026-12-19T12:00:00.200Z",
+        "endTime": "2026-12-19T12:00:00.712Z",
+        "duration": 512,
+        "status": "ERROR",
+        "attributes": {
+          "provider": "stripe"
+        },
+        "applicationId": "00000000-0000-0000-0000-000000000000"
+      }
+    ]
+  }'
+```
+
+Example response:
+
+```json
+{
+  "success": true,
+  "message": "Telemetry ingestion completed",
+  "data": {
+    "received": 2,
+    "accepted": 2,
+    "rejected": 0
+  },
+  "timestamp": "2026-12-19T12:00:01.050Z",
+  "requestId": "..."
+}
+```

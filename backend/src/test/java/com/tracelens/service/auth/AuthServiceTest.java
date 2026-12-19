@@ -70,7 +70,8 @@ class AuthServiceTest {
                         new AppProperties.Security.RateLimit(3, 60),
                         new AppProperties.Security.PasswordReset(15),
                         null
-                )
+                ),
+                null
         );
         jwtTokenProvider = new JwtTokenProvider(props);
         rateLimiterService = new LoginRateLimiterService(props);

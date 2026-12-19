@@ -16,3 +16,8 @@ tracelens:
       expiration-minutes: 15
     integration:
       encryption-key: test-only-integration-encryption-key-32-bytes!
+  ingestion:
+    max-batch-size: 500
+    max-payload-bytes: 1048576
+    rate-limit-max-requests: 120
+    rate-limit-window-seconds: 60

@@ -71,7 +71,8 @@ class IntegrationServiceTest {
                         new AppProperties.Security.RateLimit(5, 60),
                         new AppProperties.Security.PasswordReset(15),
                         new AppProperties.Security.Integration("unit-test-integration-encryption-key-32-bytes")
-                )
+                ),
+                null
         );
         secretCipher = new IntegrationSecretCipher(props, new ObjectMapper());
         integrationService = new IntegrationService(

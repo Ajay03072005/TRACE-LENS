@@ -10,6 +10,7 @@ import com.tracelens.entity.auth.RoleName;
 import com.tracelens.entity.user.AccountStatus;
 import com.tracelens.response.PagedResponse;
 import com.tracelens.response.user.UserResponse;
+import com.tracelens.security.apikey.ApiKeyAuthenticationFilter;
 import com.tracelens.security.config.SecurityConfig;
 import com.tracelens.security.filter.JwtAuthenticationFilter;
 import com.tracelens.security.handler.RestAccessDeniedHandler;
@@ -64,6 +65,8 @@ class UserControllerSecurityTest {
 
     @MockitoBean
     private CustomUserDetailsService customUserDetailsService;
+    @MockitoBean
+    private ApiKeyAuthenticationFilter apiKeyAuthenticationFilter;
 
     private UserPrincipal principal(RoleName role) {
         return new UserPrincipal(

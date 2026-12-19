@@ -33,7 +33,8 @@ class JwtTokenProviderTest {
                         new AppProperties.Security.RateLimit(5, 60),
                         new AppProperties.Security.PasswordReset(15),
                         null
-                )
+                ),
+                null
         );
     }
 

@@ -1,5 +1,6 @@
 package com.tracelens.security.filter;
 
+import com.tracelens.commons.constants.ApiConstants;
 import com.tracelens.security.jwt.JwtTokenProvider;
 import com.tracelens.security.principal.CustomUserDetailsService;
 import com.tracelens.security.principal.UserPrincipal;
@@ -38,6 +39,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     ) {
         this.jwtTokenProvider = jwtTokenProvider;
         this.userDetailsService = userDetailsService;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri != null && uri.startsWith(ApiConstants.INGEST_BASE_PATH);
     }
 
     @Override
