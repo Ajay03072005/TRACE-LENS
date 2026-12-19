@@ -1,6 +1,7 @@
 package com.tracelens.service.ingestion;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.tracelens.entity.processing.TelemetryType;
 import com.tracelens.entity.telemetry.TelemetryLog;
 import com.tracelens.repository.application.ApplicationRepository;
 import com.tracelens.repository.telemetry.TelemetryLogRepository;
@@ -8,6 +9,7 @@ import com.tracelens.request.ingestion.LogEventRequest;
 import com.tracelens.response.ingestion.IngestionRecordError;
 import com.tracelens.response.ingestion.TelemetryIngestionResponse;
 import com.tracelens.security.apikey.ApplicationApiKeyContext;
+import com.tracelens.service.processing.TelemetryProcessingService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,15 +27,18 @@ public class LogIngestionService {
     private final TelemetryLogRepository logRepository;
     private final ApplicationRepository applicationRepository;
     private final TelemetryIngestionSupport support;
+    private final TelemetryProcessingService processingService;
 
     public LogIngestionService(
             TelemetryLogRepository logRepository,
             ApplicationRepository applicationRepository,
-            TelemetryIngestionSupport support
+            TelemetryIngestionSupport support,
+            TelemetryProcessingService processingService
     ) {
         this.logRepository = logRepository;
         this.applicationRepository = applicationRepository;
         this.support = support;
+        this.processingService = processingService;
     }
 
     @Transactional
@@ -78,8 +83,14 @@ public class LogIngestionService {
         }
 
         if (!validEntities.isEmpty()) {
-            logRepository.saveAll(validEntities);
+            List<TelemetryLog> savedLogs = logRepository.saveAll(validEntities);
             applicationRepository.updateLastIngestedAt(context.applicationId(), Instant.now());
+            processingService.enqueueForProcessing(
+                    TelemetryType.LOG,
+                    context.organizationId(),
+                    context.applicationId(),
+                    savedLogs.stream().map(TelemetryLog::getId).toList()
+            );
         }
 
         int received = nodes.size();

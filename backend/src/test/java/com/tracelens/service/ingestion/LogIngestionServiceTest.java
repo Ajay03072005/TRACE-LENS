@@ -15,6 +15,7 @@ import com.tracelens.repository.telemetry.TelemetryLogRepository;
 import com.tracelens.response.ingestion.TelemetryIngestionResponse;
 import com.tracelens.security.apikey.ApiKeyAuthenticationToken;
 import com.tracelens.security.apikey.ApplicationApiKeyContext;
+import com.tracelens.service.processing.TelemetryProcessingService;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.AfterEach;
@@ -46,6 +47,8 @@ class LogIngestionServiceTest {
     private TelemetryLogRepository logRepository;
     @Mock
     private ApplicationRepository applicationRepository;
+    @Mock
+    private TelemetryProcessingService processingService;
 
     private LogIngestionService service;
     private UUID appId;
@@ -69,7 +72,7 @@ class LogIngestionServiceTest {
                 new IngestionRateLimiterService(props),
                 props
         );
-        service = new LogIngestionService(logRepository, applicationRepository, support);
+        service = new LogIngestionService(logRepository, applicationRepository, support, processingService);
 
         appId = UUID.randomUUID();
         orgId = UUID.randomUUID();

@@ -7,9 +7,18 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface TelemetrySpanRepository extends JpaRepository<TelemetrySpan, UUID> {
+
+    @Query("""
+            SELECT s
+            FROM TelemetrySpan s
+            JOIN FETCH s.trace
+            WHERE s.id = :id
+            """)
+    Optional<TelemetrySpan> findByIdWithTrace(@Param("id") UUID id);
 
     @Query("""
             SELECT s.traceId, s.spanId

@@ -13,6 +13,7 @@ import com.tracelens.repository.telemetry.TelemetryMetricRepository;
 import com.tracelens.response.ingestion.TelemetryIngestionResponse;
 import com.tracelens.security.apikey.ApiKeyAuthenticationToken;
 import com.tracelens.security.apikey.ApplicationApiKeyContext;
+import com.tracelens.service.processing.TelemetryProcessingService;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.AfterEach;
@@ -43,6 +44,8 @@ class MetricIngestionServiceTest {
     private TelemetryMetricRepository metricRepository;
     @Mock
     private ApplicationRepository applicationRepository;
+    @Mock
+    private TelemetryProcessingService processingService;
 
     private MetricIngestionService service;
     private UUID appId;
@@ -60,7 +63,7 @@ class MetricIngestionServiceTest {
         );
         TelemetryIngestionSupport support = new TelemetryIngestionSupport(
                 mapper, validator, new IngestionRateLimiterService(props), props);
-        service = new MetricIngestionService(metricRepository, applicationRepository, support);
+        service = new MetricIngestionService(metricRepository, applicationRepository, support, processingService);
 
         appId = UUID.randomUUID();
         orgId = UUID.randomUUID();

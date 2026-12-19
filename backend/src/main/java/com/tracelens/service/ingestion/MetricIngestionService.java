@@ -1,6 +1,7 @@
 package com.tracelens.service.ingestion;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.tracelens.entity.processing.TelemetryType;
 import com.tracelens.entity.telemetry.TelemetryMetric;
 import com.tracelens.repository.application.ApplicationRepository;
 import com.tracelens.repository.telemetry.TelemetryMetricRepository;
@@ -8,6 +9,7 @@ import com.tracelens.request.ingestion.MetricEventRequest;
 import com.tracelens.response.ingestion.IngestionRecordError;
 import com.tracelens.response.ingestion.TelemetryIngestionResponse;
 import com.tracelens.security.apikey.ApplicationApiKeyContext;
+import com.tracelens.service.processing.TelemetryProcessingService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,15 +27,18 @@ public class MetricIngestionService {
     private final TelemetryMetricRepository metricRepository;
     private final ApplicationRepository applicationRepository;
     private final TelemetryIngestionSupport support;
+    private final TelemetryProcessingService processingService;
 
     public MetricIngestionService(
             TelemetryMetricRepository metricRepository,
             ApplicationRepository applicationRepository,
-            TelemetryIngestionSupport support
+            TelemetryIngestionSupport support,
+            TelemetryProcessingService processingService
     ) {
         this.metricRepository = metricRepository;
         this.applicationRepository = applicationRepository;
         this.support = support;
+        this.processingService = processingService;
     }
 
     @Transactional
@@ -81,8 +86,14 @@ public class MetricIngestionService {
         }
 
         if (!validEntities.isEmpty()) {
-            metricRepository.saveAll(validEntities);
+            List<TelemetryMetric> savedMetrics = metricRepository.saveAll(validEntities);
             applicationRepository.updateLastIngestedAt(context.applicationId(), Instant.now());
+            processingService.enqueueForProcessing(
+                    TelemetryType.METRIC,
+                    context.organizationId(),
+                    context.applicationId(),
+                    savedMetrics.stream().map(TelemetryMetric::getId).toList()
+            );
         }
 
         int received = nodes.size();

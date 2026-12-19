@@ -21,3 +21,16 @@ tracelens:
     max-payload-bytes: 1048576
     rate-limit-max-requests: 120
     rate-limit-window-seconds: 60
+  processing:
+    batch-size: 100
+    deduplication-window-seconds: 300
+    max-retries: 3
+    max-future-skew-seconds: 300
+    max-span-duration-drift-ms: 5000
+    core-pool-size: 2
+    max-pool-size: 4
+    queue-capacity: 200
+    await-termination-seconds: 5
+    poll-interval-ms: 5000
+    async-enabled: false
+    scheduler-enabled: false

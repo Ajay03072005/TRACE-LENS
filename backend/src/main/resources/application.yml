@@ -93,3 +93,16 @@ tracelens:
     max-payload-bytes: ${INGESTION_MAX_PAYLOAD_BYTES:1048576}
     rate-limit-max-requests: ${INGESTION_RATE_LIMIT_MAX_REQUESTS:120}
     rate-limit-window-seconds: ${INGESTION_RATE_LIMIT_WINDOW_SECONDS:60}
+  processing:
+    batch-size: ${PROCESSING_BATCH_SIZE:100}
+    deduplication-window-seconds: ${PROCESSING_DEDUPLICATION_WINDOW_SECONDS:300}
+    max-retries: ${PROCESSING_MAX_RETRIES:3}
+    max-future-skew-seconds: ${PROCESSING_MAX_FUTURE_SKEW_SECONDS:300}
+    max-span-duration-drift-ms: ${PROCESSING_MAX_SPAN_DURATION_DRIFT_MS:5000}
+    core-pool-size: ${PROCESSING_CORE_POOL_SIZE:2}
+    max-pool-size: ${PROCESSING_MAX_POOL_SIZE:4}
+    queue-capacity: ${PROCESSING_QUEUE_CAPACITY:200}
+    await-termination-seconds: ${PROCESSING_AWAIT_TERMINATION_SECONDS:15}
+    poll-interval-ms: ${PROCESSING_POLL_INTERVAL_MS:5000}
+    async-enabled: ${PROCESSING_ASYNC_ENABLED:true}
+    scheduler-enabled: ${PROCESSING_SCHEDULER_ENABLED:true}

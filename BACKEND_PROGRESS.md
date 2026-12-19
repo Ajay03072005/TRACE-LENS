@@ -17,38 +17,46 @@
 
 ## Phase 3 – Universal Telemetry and Log Ingestion
 
+- **Status**: Implemented & unit/security tested (wired to Phase 4 processing queue)
+- **Migrations**: `V4__telemetry_ingestion.sql`
+
+## Phase 4 – Log Processing and Telemetry Normalization
+
 - **Status**: Implemented & unit/security tested (live PostgreSQL + Flyway execution pending local PostgreSQL/Docker Desktop startup)
 - **Architecture**: Modular Monolith (`com.tracelens`)
-- **Database Migration**: `V4__telemetry_ingestion.sql` (`telemetry_logs`, `telemetry_metrics`, `telemetry_traces`, `telemetry_spans`)
+- **Database Migration**: `V5__telemetry_processing_and_normalization.sql` (`telemetry_processing_records`, `normalized_logs`, `normalized_metrics`, `normalized_traces`)
 
-### Package Structure Added in Phase 3
+### Package Structure Added in Phase 4
 
-- `com.tracelens.controller.ingestion`: `TelemetryIngestionController`
-- `com.tracelens.service.ingestion`: `LogIngestionService`, `MetricIngestionService`, `TraceIngestionService`, `TelemetryIngestionSupport`, `IngestionRateLimiterService`
-- `com.tracelens.repository.telemetry`: `TelemetryLogRepository`, `TelemetryMetricRepository`, `TelemetryTraceRepository`, `TelemetrySpanRepository`
-- `com.tracelens.entity.telemetry`: `TelemetryLog`, `TelemetryMetric`, `TelemetryTrace`, `TelemetrySpan`, `LogLevel`, `MetricType`, `SpanStatus`
-- `com.tracelens.request.ingestion`: `LogEventRequest`, `MetricEventRequest`, `TraceSpanEventRequest`
-- `com.tracelens.response.ingestion`: `TelemetryIngestionResponse`, `IngestionRecordError`
-- `com.tracelens.security.apikey`: `ApiKeyAuthenticationFilter`, `ApiKeyAuthenticationToken` (paired with Phase 2 `ApplicationApiKeyContext`)
+- `com.tracelens.controller.processing`: `TelemetryProcessingController` (`/api/v1/processing/status/{id}`, `/summary`, `/errors`, `/records`)
+- `com.tracelens.commons.config`: `ProcessingProperties`, `AsyncProcessingConfig` (plus fixed `AppProperties` record definition)
+- `com.tracelens.service.processing`: `TelemetryProcessingService`, `TelemetryProcessingCoordinator`, `TelemetryProcessingAsyncDispatcher`, `TelemetryProcessingEvent`, `TelemetryValidationService`, `TelemetryEnrichmentService`, `LogNormalizationService`, `MetricNormalizationService`, `TraceNormalizationService`, `TelemetryDeduplicationService`, `ProcessingQueryService`, `TelemetryRejectionException`
+- `com.tracelens.repository.processing`: `TelemetryProcessingRecordRepository`, `NormalizedLogRepository`, `NormalizedMetricRepository`, `NormalizedTraceRepository`
+- `com.tracelens.entity.processing`: `TelemetryProcessingRecord`, `NormalizedLog`, `NormalizedMetric`, `NormalizedTrace`, `ProcessingStatus`, `TelemetryType`
+- `com.tracelens.response.processing`: `ProcessingRecordResponse`, `ProcessingStatusDetailResponse`, `ProcessingSummaryResponse`, `ProcessingErrorResponse`
 
 ### Completed Features
 
-- [x] Isolated API-key security filter chain (`@Order(1)` for `/api/v1/ingest/**`) rejecting user JWT Bearer tokens on ingestion endpoints and rejecting API keys on user/management endpoints
-- [x] Universal JSON log ingestion (`POST /api/v1/ingest/logs`) supporting single events and batches (`TRACE`–`FATAL`, optional `traceId`/`spanId`, bounded `JSONB` `metadata`)
-- [x] Universal metric ingestion (`POST /api/v1/ingest/metrics`) supporting `COUNTER`, `GAUGE`, `HISTOGRAM`, `SUMMARY`, finite value validation, and `JSONB` `labels`
-- [x] Distributed trace & span ingestion (`POST /api/v1/ingest/traces`) supporting parent-child spans, trace bound rollup (`telemetry_traces`), `JSONB` `attributes`, and batch duplicate span rejection (`uq_telemetry_spans_app_trace_span`)
-- [x] Per-record partial-failure validation (`received`, `accepted`, `rejected`, `errors`), batch size & byte payload limits (`413 PAYLOAD_TOO_LARGE`), per-API-key rate limiting (`429 TOO_MANY_REQUESTS`), cross-organization rejection (`403 FORBIDDEN`), and `applications.last_ingested_at` updates
-- [x] Hibernate JDBC batching (`batch_size=50`, `order_inserts=true`, `order_updates=true`)
+- [x] Telemetry processing lifecycle tracking (`RECEIVED`, `PENDING`, `PROCESSING`, `PROCESSED`, `FAILED`, `REJECTED`, `SKIPPED`) with timestamps, processing duration, retry counts, and error diagnostics (`telemetry_processing_records`)
+- [x] Bounded async executor (`telemetryProcessingExecutor` with `queueCapacity`, `CallerRunsPolicy`, graceful shutdown) triggered after ingestion transaction commits, paired with scheduled recovery/retry polling and atomic `claimForProcessing` concurrency protection
+- [x] Semantic validation & safe handling of untrusted telemetry inputs (`TelemetryValidationService`) without modifying or deleting raw telemetry when validation/processing fails
+- [x] Log normalization (`LogNormalizationService`): severity mapping (`SEVERE` -> `ERROR`, `CRITICAL` -> `FATAL`, `WARNING` -> `WARN`, `VERBOSE` -> `TRACE`, etc.), UTC timestamp normalization, service/logger normalization, and verbatim raw message preservation (`normalized_logs`)
+- [x] Metric normalization (`MetricNormalizationService`): metric name standardization, finite/non-negative counter checks, unambiguous duration (`ns`/`us`/`s`/`min`/`h` -> `ms`) and byte-size (`KB`/`KiB`/`MB`/`MiB`/`GB`/`GiB` -> `bytes`) unit conversions while preserving original values and units (`normalized_metrics`)
+- [x] Trace & span normalization (`TraceNormalizationService`): UTC bounds, duration consistency validation, status mapping (`OK`, `ERROR`, `UNSET`), operation/service normalization, and non-merging span isolation (`normalized_traces`)
+- [x] Deterministic SHA-256 deduplication within configurable window (`TelemetryDeduplicationService`) distinguishing duplicate submissions from legitimate repeated log messages at different timestamps/contexts
+- [x] Authoritative DB metadata enrichment (`TelemetryEnrichmentService`) validating organization/application ownership against PostgreSQL without trusting telemetry-supplied tenant claims
+- [x] Tenant-isolated monitoring REST APIs (`GET /api/v1/processing/status/{id}`, `GET /api/v1/processing/summary`, `GET /api/v1/processing/errors`, `GET /api/v1/processing/records`) restricted to JWT-authenticated `ADMIN`, `ENGINEER`, and `VIEWER` users
 
 ### Test & Build Results
 
-- **Backend (`mvn clean test package`)**: **88/88 tests passed** (`0` failures, `0` errors, `0` skipped) and `tracelens-backend-0.1.0-SNAPSHOT.jar` packaged:
+- **Backend (`mvn clean test package`)**: **103/103 tests passed** (`0` failures, `0` errors, `0` skipped) and `tracelens-backend-0.1.0-SNAPSHOT.jar` packaged:
   - `GlobalExceptionHandlerTest`: 3/3
   - `PaginationUtilsTest`: 2/2
   - `ApplicationControllerSecurityTest`: 4/4
   - `AuthControllerTest`: 8/8
   - `HealthControllerTest`: 4/4
   - `TelemetryIngestionControllerSecurityTest`: 6/6
+  - `TelemetryProcessingControllerSecurityTest`: 4/4
   - `UserControllerSecurityTest`: 6/6
   - `JwtTokenProviderTest`: 4/4
   - `ApplicationApiKeyServiceTest`: 5/5
@@ -61,9 +69,12 @@
   - `LogIngestionServiceTest`: 5/5
   - `MetricIngestionServiceTest`: 3/3
   - `TraceIngestionServiceTest`: 3/3
+  - `ProcessingQueryServiceTest`: 2/2
+  - `TelemetryDeduplicationAndProcessingServiceTest`: 4/4
+  - `TelemetryNormalizationTest`: 5/5
   - `UserServiceTest`: 5/5
 
 ### Known Limitations & Pending Work
 
-- Live PostgreSQL connectivity, Flyway `V1`–`V4` migration execution, and end-to-end HTTP `curl` verification against PostgreSQL remain pending local PostgreSQL or Docker Desktop (`com.docker.service`) startup.
-- Phase 3 implements JSON REST ingestion endpoints; live OpenTelemetry Collector/OTLP, Grafana Loki, Elasticsearch, and file-tail adapters plus Phase 4+ processing, failure detection, incidents, and Gemini AI RCA are intentionally deferred.
+- Live PostgreSQL connectivity, Flyway `V1`–`V5` migration execution, and end-to-end HTTP verification against PostgreSQL remain pending local PostgreSQL or Docker Desktop (`com.docker.service`) startup.
+- Phase 5 features (failure detection, anomaly detection, event correlation, incident creation, and Gemini AI root cause analysis) are intentionally deferred.

@@ -21,9 +21,10 @@ com.tracelens
 │   ├── auth/
 │   ├── user/
 │   ├── application/
-│   └── ingestion/          # TelemetryIngestionController (/api/v1/ingest/logs, /metrics, /traces)
+│   ├── ingestion/          # TelemetryIngestionController (/api/v1/ingest/logs, /metrics, /traces)
+│   └── processing/         # TelemetryProcessingController (/api/v1/processing/status/{id}, /summary, /errors, /records)
 ├── commons
-│   ├── config/             # AppProperties, CorsConfig
+│   ├── config/             # AppProperties, ProcessingProperties, AsyncProcessingConfig, CorsConfig
 │   ├── exception/          # ErrorCode, BaseException hierarchy, GlobalExceptionHandler
 │   ├── constants/          # ApiConstants
 │   ├── util/               # PaginationUtils, RequestCorrelationFilter, TokenHashUtils
@@ -33,17 +34,20 @@ com.tracelens
 │   ├── auth/
 │   ├── user/
 │   ├── application/
-│   └── ingestion/          # LogIngestionService, MetricIngestionService, TraceIngestionService, TelemetryIngestionSupport, IngestionRateLimiterService
+│   ├── ingestion/          # LogIngestionService, MetricIngestionService, TraceIngestionService, TelemetryIngestionSupport, IngestionRateLimiterService
+│   └── processing/         # TelemetryProcessingService, LogNormalizationService, MetricNormalizationService, TraceNormalizationService, TelemetryValidationService, TelemetryDeduplicationService, TelemetryEnrichmentService, ProcessingQueryService
 ├── repository
 │   ├── auth/
 │   ├── user/
 │   ├── application/
-│   └── telemetry/          # TelemetryLogRepository, TelemetryMetricRepository, TelemetryTraceRepository, TelemetrySpanRepository
+│   ├── telemetry/          # TelemetryLogRepository, TelemetryMetricRepository, TelemetryTraceRepository, TelemetrySpanRepository
+│   └── processing/         # TelemetryProcessingRecordRepository, NormalizedLogRepository, NormalizedMetricRepository, NormalizedTraceRepository
 ├── entity
 │   ├── auth/
 │   ├── user/
 │   ├── application/
-│   └── telemetry/          # TelemetryLog, TelemetryMetric, TelemetryTrace, TelemetrySpan, LogLevel, MetricType, SpanStatus
+│   ├── telemetry/          # TelemetryLog, TelemetryMetric, TelemetryTrace, TelemetrySpan, LogLevel, MetricType, SpanStatus
+│   └── processing/         # TelemetryProcessingRecord, NormalizedLog, NormalizedMetric, NormalizedTrace, ProcessingStatus, TelemetryType
 ├── request
 │   ├── auth/
 │   ├── user/
@@ -53,7 +57,8 @@ com.tracelens
 │   ├── auth/
 │   ├── user/
 │   ├── application/
-│   └── ingestion/          # TelemetryIngestionResponse, IngestionRecordError
+│   ├── ingestion/          # TelemetryIngestionResponse, IngestionRecordError
+│   └── processing/         # ProcessingRecordResponse, ProcessingStatusDetailResponse, ProcessingSummaryResponse, ProcessingErrorResponse
 └── security
     ├── config/
     ├── filter/
@@ -110,7 +115,7 @@ Get-Content .env | ForEach-Object {
 mvn spring-boot:run
 ```
 
-Flyway applies `V1__init_foundation.sql`, `V2__auth_and_users.sql`, `V3__applications_and_integrations.sql`, and `V4__telemetry_ingestion.sql` automatically at startup, and Hibernate validates the schema (`ddl-auto: validate`).
+Flyway applies `V1__init_foundation.sql`, `V2__auth_and_users.sql`, `V3__applications_and_integrations.sql`, `V4__telemetry_ingestion.sql`, and `V5__telemetry_processing_and_normalization.sql` automatically at startup, and Hibernate validates the schema (`ddl-auto: validate`).
 
 ---
 
@@ -230,5 +235,74 @@ Example response:
   },
   "timestamp": "2026-12-19T12:00:01.050Z",
   "requestId": "..."
+}
+```
+
+---
+
+## Telemetry Processing & Normalization Pipeline (Phase 4)
+
+### Raw-to-Normalized Flow
+
+1. **Enqueue (`RECEIVED` -> `PENDING`)**: Ingestion services save raw records into `telemetry_logs`, `telemetry_metrics`, or `telemetry_spans`/`telemetry_traces`, then write matching rows to `telemetry_processing_records` in `PENDING` state inside the ingestion transaction and publish an event.
+2. **Bounded Async Dispatch & Recovery (`PROCESSING`)**: After the ingestion transaction commits, `TelemetryProcessingAsyncDispatcher` runs on the bounded `telemetryProcessingExecutor` thread pool, while `@Scheduled` recovery polling picks up any missed `PENDING` or retryable `FAILED` records (`retry_count < max_retries`). An atomic `UPDATE ... claimForProcessing` guard ensures concurrent workers never process the same record twice.
+3. **Validation & Enrichment**: `TelemetryValidationService` validates timestamps, finite metric values, non-negative counters, and span duration bounds. `TelemetryEnrichmentService` resolves the `Application` from PostgreSQL, verifies organization ownership, and attaches authoritative metadata (`applicationName`, `applicationType`, `technologyStack`, `ingestionSource`, `processedAt`) without mutating raw telemetry.
+4. **Normalization & Deduplication (`PROCESSED` / `SKIPPED` / `REJECTED` / `FAILED`)**:
+   - **Logs (`normalized_logs`)**: Maps framework severities (`SEVERE`/`ERR` -> `ERROR`, `CRITICAL`/`ALERT` -> `FATAL`, `WARNING` -> `WARN`, `VERBOSE` -> `TRACE`) while keeping `original_level` and original `message` intact, converts timestamps to UTC, and standardizes service/logger names.
+   - **Metrics (`normalized_metrics`)**: Lowercases metric names, converts unambiguous durations (`ns`, `us`, `s`, `min`, `h` -> `ms`) and data sizes (`KB`, `KiB`, `MB`, `MiB`, `GB`, `GiB` -> `bytes`) while retaining `original_value` and `original_unit`.
+   - **Traces & Spans (`normalized_traces`)**: Validates `traceId`, `spanId`, `parentSpanId`, UTC bounds, duration consistency, and maps span status (`OK`, `ERROR`, `UNSET`) without merging distinct traces or spans.
+   - **Deduplication**: Computes deterministic SHA-256 fingerprints (`fingerprint_hash`). Identical telemetry re-ingested inside `PROCESSING_DEDUPLICATION_WINDOW_SECONDS` transitions to `SKIPPED`; repeated messages with different timestamps or trace/metadata context remain distinct.
+
+### Processing Statuses
+
+| Status | Meaning |
+| --- | --- |
+| `RECEIVED` | Initial state when a processing record object is created |
+| `PENDING` | Queued durably in PostgreSQL awaiting worker claim |
+| `PROCESSING` | Claimed atomically by a worker thread |
+| `PROCESSED` | Validated, enriched, normalized, and saved |
+| `SKIPPED` | Suppressed as an intra-window duplicate without altering raw telemetry |
+| `REJECTED` | Failed deterministic validation or tenant ownership check (raw record retained) |
+| `FAILED` | Transient runtime failure eligible for automatic retry up to `PROCESSING_MAX_RETRIES` |
+
+### Processing Monitoring Endpoints (`/api/v1/processing/**`)
+
+Requires JWT `Authorization: Bearer ...` authentication (`ADMIN`, `ENGINEER`, or `VIEWER`). Organization isolation is enforced from the authenticated JWT principal.
+
+- `GET /api/v1/processing/status/{id}` — Inspect a single processing record and its normalized log, metric, or trace payload
+- `GET /api/v1/processing/summary?applicationId=...` — Status counts, telemetry type counts, and average processing duration
+- `GET /api/v1/processing/records?applicationId=...&telemetryType=...&status=...&page=0&size=20` — Paginated processing lifecycle records
+- `GET /api/v1/processing/errors?applicationId=...&telemetryType=...&status=...&page=0&size=20` — Paginated `FAILED`, `REJECTED`, and `SKIPPED` diagnostics
+
+Example `GET /api/v1/processing/status/{id}` normalized log response:
+
+```json
+{
+  "success": true,
+  "message": "Processing record status retrieved",
+  "data": {
+    "record": {
+      "id": "8e1d9e0f-...",
+      "telemetryType": "LOG",
+      "status": "PROCESSED",
+      "retryCount": 0,
+      "processingDurationMs": 4
+    },
+    "normalizedLog": {
+      "applicationName": "checkout-api",
+      "originalLevel": "SEVERE",
+      "normalizedLevel": "ERROR",
+      "normalizedTimestampUtc": "2026-12-19T12:00:00Z",
+      "serviceName": "Checkout_API Service",
+      "normalizedServiceName": "checkout-api-service",
+      "enrichedMetadata": {
+        "httpStatus": 504,
+        "tracelens": {
+          "applicationName": "checkout-api",
+          "ingestionSource": "REST_API"
+        }
+      }
+    }
+  }
 }
 ```

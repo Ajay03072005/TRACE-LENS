@@ -1,6 +1,7 @@
 package com.tracelens.service.ingestion;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.tracelens.entity.processing.TelemetryType;
 import com.tracelens.entity.telemetry.TelemetrySpan;
 import com.tracelens.entity.telemetry.TelemetryTrace;
 import com.tracelens.repository.application.ApplicationRepository;
@@ -10,6 +11,7 @@ import com.tracelens.request.ingestion.TraceSpanEventRequest;
 import com.tracelens.response.ingestion.IngestionRecordError;
 import com.tracelens.response.ingestion.TelemetryIngestionResponse;
 import com.tracelens.security.apikey.ApplicationApiKeyContext;
+import com.tracelens.service.processing.TelemetryProcessingService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,17 +33,20 @@ public class TraceIngestionService {
     private final TelemetrySpanRepository spanRepository;
     private final ApplicationRepository applicationRepository;
     private final TelemetryIngestionSupport support;
+    private final TelemetryProcessingService processingService;
 
     public TraceIngestionService(
             TelemetryTraceRepository traceRepository,
             TelemetrySpanRepository spanRepository,
             ApplicationRepository applicationRepository,
-            TelemetryIngestionSupport support
+            TelemetryIngestionSupport support,
+            TelemetryProcessingService processingService
     ) {
         this.traceRepository = traceRepository;
         this.spanRepository = spanRepository;
         this.applicationRepository = applicationRepository;
         this.support = support;
+        this.processingService = processingService;
     }
 
     @Transactional
@@ -154,8 +159,14 @@ public class TraceIngestionService {
 
         if (!spansToSave.isEmpty()) {
             traceRepository.saveAll(new ArrayList<>(traceMap.values()));
-            spanRepository.saveAll(spansToSave);
+            List<TelemetrySpan> savedSpans = spanRepository.saveAll(spansToSave);
             applicationRepository.updateLastIngestedAt(context.applicationId(), Instant.now());
+            processingService.enqueueForProcessing(
+                    TelemetryType.SPAN,
+                    context.organizationId(),
+                    context.applicationId(),
+                    savedSpans.stream().map(TelemetrySpan::getId).toList()
+            );
         }
 
         int received = nodes.size();
