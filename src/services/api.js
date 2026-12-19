@@ -108,3 +108,34 @@ export const userApi = {
   updateUserRole: (id, role) => apiClient.put(`/api/v1/users/${id}/role`, { role }).then(res => res.data),
   updateUserStatus: (id, status) => apiClient.put(`/api/v1/users/${id}/status`, { status }).then(res => res.data),
 }
+
+export const applicationApi = {
+  list: (params = {}) => apiClient.get('/api/v1/applications', { params }).then(res => res.data),
+  get: id => apiClient.get(`/api/v1/applications/${id}`).then(res => res.data),
+  create: payload => apiClient.post('/api/v1/applications', payload).then(res => res.data),
+  update: (id, payload) => apiClient.put(`/api/v1/applications/${id}`, payload).then(res => res.data),
+  updateStatus: (id, status) =>
+    apiClient.patch(`/api/v1/applications/${id}/status`, { status }).then(res => res.data),
+  remove: id => apiClient.delete(`/api/v1/applications/${id}`).then(res => res.data),
+  health: id => apiClient.get(`/api/v1/applications/${id}/health`).then(res => res.data),
+  activity: id => apiClient.get(`/api/v1/applications/${id}/activity`).then(res => res.data),
+  listKeys: appId => apiClient.get(`/api/v1/applications/${appId}/api-keys`).then(res => res.data),
+  generateKey: (appId, payload) =>
+    apiClient.post(`/api/v1/applications/${appId}/api-keys`, payload).then(res => res.data),
+  rotateKey: (appId, keyId, payload = {}) =>
+    apiClient.post(`/api/v1/applications/${appId}/api-keys/${keyId}/rotate`, payload).then(res => res.data),
+  revokeKey: (appId, keyId) =>
+    apiClient.delete(`/api/v1/applications/${appId}/api-keys/${keyId}`).then(res => res.data),
+  listIntegrations: (appId, page = 0, size = 50) =>
+    apiClient.get(`/api/v1/applications/${appId}/integrations`, { params: { page, size } }).then(res => res.data),
+  createIntegration: (appId, payload) =>
+    apiClient.post(`/api/v1/applications/${appId}/integrations`, payload).then(res => res.data),
+  updateIntegration: (appId, integrationId, payload) =>
+    apiClient.put(`/api/v1/applications/${appId}/integrations/${integrationId}`, payload).then(res => res.data),
+  updateIntegrationStatus: (appId, integrationId, status) =>
+    apiClient
+      .patch(`/api/v1/applications/${appId}/integrations/${integrationId}/status`, { status })
+      .then(res => res.data),
+  deleteIntegration: (appId, integrationId) =>
+    apiClient.delete(`/api/v1/applications/${appId}/integrations/${integrationId}`).then(res => res.data),
+}

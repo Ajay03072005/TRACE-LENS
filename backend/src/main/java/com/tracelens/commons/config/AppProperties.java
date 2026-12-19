@@ -33,7 +33,8 @@ public record AppProperties(
             Jwt jwt,
             Cookie cookie,
             RateLimit rateLimit,
-            PasswordReset passwordReset
+            PasswordReset passwordReset,
+            Integration integration
     ) {
         public record Jwt(
                 String secret,
@@ -58,6 +59,11 @@ public record AppProperties(
 
         public record PasswordReset(
                 long expirationMinutes
+        ) {
+        }
+
+        public record Integration(
+                String encryptionKey
         ) {
         }
     }

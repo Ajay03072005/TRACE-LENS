@@ -48,7 +48,8 @@ class RefreshTokenServiceTest {
                         new AppProperties.Security.Jwt("unit-test-secret-key-at-least-32-bytes-long!", "tracelens", 900_000L, 604_800_000L),
                         new AppProperties.Security.Cookie("tracelens_refresh_token", false, "Lax"),
                         new AppProperties.Security.RateLimit(5, 60),
-                        new AppProperties.Security.PasswordReset(15)
+                        new AppProperties.Security.PasswordReset(15),
+                        null
                 )
         );
         refreshTokenService = new RefreshTokenService(refreshTokenRepository, props);

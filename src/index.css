@@ -705,3 +705,139 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
   background: #1c2a3c;
   color: #83b1ff;
 }
+
+.app-table-live .data-table-head,
+.app-table-live .data-table-row {
+  grid-template-columns: minmax(190px, 1.5fr) minmax(130px, 1fr) 115px 95px 115px 90px 80px;
+}
+.app-row-trigger {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+.selected-row {
+  background: var(--panel-hover);
+}
+.app-detail-panel {
+  margin-top: 16px;
+  padding: 18px;
+}
+.app-detail-sections {
+  display: grid;
+  gap: 18px;
+  margin-top: 16px;
+}
+.app-health-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-raised);
+}
+.health-metric {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.health-metric > small {
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: .4px;
+}
+.health-metric > strong {
+  font-size: 12px;
+}
+.detail-subsection {
+  border-top: 1px solid var(--border-soft);
+  padding-top: 14px;
+}
+.detail-subsection h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.detail-subsection .panel-heading p {
+  margin-top: 3px;
+}
+.key-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.key-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel-raised);
+}
+.key-row > div:first-child {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.key-row strong {
+  font-size: 12px;
+}
+.key-row small,
+.key-row code {
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.one-time-key-banner {
+  flex-direction: row;
+  align-items: flex-start;
+}
+.one-time-key-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.one-time-key-code code {
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid #28513d;
+  background: #0b0f14;
+  color: #edf2f8;
+  font-family: 'DM Mono', monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+.modal-form-grid {
+  display: grid;
+  gap: 12px;
+}
+.modal-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.modal-input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+@media (max-width: 950px) {
+  .app-health-strip,
+  .modal-two-col {
+    grid-template-columns: 1fr;
+  }
+  .key-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -68,7 +68,8 @@ class AuthServiceTest {
                         new AppProperties.Security.Jwt("unit-test-secret-key-at-least-32-bytes-long!", "tracelens", 900_000L, 604_800_000L),
                         new AppProperties.Security.Cookie("tracelens_refresh_token", false, "Lax"),
                         new AppProperties.Security.RateLimit(3, 60),
-                        new AppProperties.Security.PasswordReset(15)
+                        new AppProperties.Security.PasswordReset(15),
+                        null
                 )
         );
         jwtTokenProvider = new JwtTokenProvider(props);

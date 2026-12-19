@@ -83,3 +83,5 @@ tracelens:
       window-seconds: ${AUTH_RATE_LIMIT_WINDOW_SECONDS:60}
     password-reset:
       expiration-minutes: ${PASSWORD_RESET_EXPIRATION_MINUTES:15}
+    integration:
+      encryption-key: ${INTEGRATION_ENCRYPTION_KEY}

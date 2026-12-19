@@ -31,7 +31,8 @@ class JwtTokenProviderTest {
                         new AppProperties.Security.Jwt(TEST_SECRET, "tracelens", expirationMs, 604800000L),
                         new AppProperties.Security.Cookie("tracelens_refresh_token", false, "Lax"),
                         new AppProperties.Security.RateLimit(5, 60),
-                        new AppProperties.Security.PasswordReset(15)
+                        new AppProperties.Security.PasswordReset(15),
+                        null
                 )
         );
     }

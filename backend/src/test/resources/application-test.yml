@@ -5,3 +5,14 @@ tracelens:
       issuer: tracelens
       access-expiration-ms: 900000
       refresh-expiration-ms: 604800000
+    cookie:
+      refresh-cookie-name: tracelens_refresh_token
+      secure: false
+      same-site: Lax
+    rate-limit:
+      max-attempts: 5
+      window-seconds: 60
+    password-reset:
+      expiration-minutes: 15
+    integration:
+      encryption-key: test-only-integration-encryption-key-32-bytes!

@@ -14,9 +14,10 @@ import {
 } from 'recharts'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
+import { ApplicationsPage, IntegrationFormModal } from './pages/ApplicationsPage'
 import { ForgotPasswordPage, LoginPage, RegisterPage, ResetPasswordPage } from './pages/AuthPages'
 import { UsersPage } from './pages/UsersPage'
-import { apiConfigured, extractApiError, userApi } from './services/api'
+import { apiConfigured, applicationApi, extractApiError, userApi } from './services/api'
 import './App.css'
 
 const ALL_ROLES = ['ADMIN', 'ENGINEER', 'VIEWER']
@@ -32,7 +33,7 @@ const navigation = [
   { label: 'Distributed tracing', path: '/traces', icon: Waypoints, roles: TECHNICAL_ROLES },
   { label: 'Metrics', path: '/metrics', icon: BarChart3, roles: TECHNICAL_ROLES },
   { label: 'AI assistant', path: '/assistant', icon: Zap, section: 'WORKSPACE', roles: TECHNICAL_ROLES },
-  { label: 'Integrations', path: '/integrations', icon: GitBranch, roles: ADMIN_ONLY },
+  { label: 'Integrations', path: '/integrations', icon: GitBranch, roles: ALL_ROLES },
   { label: 'Reports', path: '/reports', icon: BookOpenText, roles: ALL_ROLES },
   { label: 'Team & access', path: '/users', icon: Users, roles: ADMIN_ONLY },
 ]
@@ -253,14 +254,15 @@ function AuthenticatedShell({ user, organization, theme, toggleTheme, onLogout }
         </header>
         <motion.div key={location.pathname} className="page-scroll" initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.16 }}><Routes>
           <Route path="/" element={<Dashboard user={user} />} />
-          <Route path="/applications" element={<Applications />} />
+          <Route path="/applications" element={<ApplicationsPage />} />
+          <Route path="/applications/:id" element={<ApplicationsPage />} />
           <Route path="/logs" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><Logs /></RoleRoute>} />
           <Route path="/incidents" element={<Incidents />} />
           <Route path="/root-cause" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><RootCause /></RoleRoute>} />
           <Route path="/traces" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><Traces /></RoleRoute>} />
           <Route path="/metrics" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><Metrics /></RoleRoute>} />
           <Route path="/assistant" element={<RoleRoute allowedRoles={TECHNICAL_ROLES} userRole={userRole}><Assistant user={user} /></RoleRoute>} />
-          <Route path="/integrations" element={<RoleRoute allowedRoles={ADMIN_ONLY} userRole={userRole}><Integrations /></RoleRoute>} />
+          <Route path="/integrations" element={<Integrations user={user} />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/users" element={<RoleRoute allowedRoles={ADMIN_ONLY} userRole={userRole}><UsersPage /></RoleRoute>} />
           <Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={toggleTheme} />} />
@@ -367,16 +369,6 @@ function LogTable({ rows, compact = false }) {
   return <div className={`log-table ${compact ? 'compact' : ''}`}><div className="log-table-head"><span>TIME</span><span>LEVEL</span><span>SERVICE</span><span>MESSAGE</span><span>TRACE</span></div>{rows.map(row => <div key={row.id}><div className="log-row"><button className="log-cell-button log-time" aria-expanded={expanded === row.id} onClick={() => setExpanded(expanded === row.id ? null : row.id)}>{row.time}</button><span className={`log-level ${row.level.toLowerCase()}`}>{row.level}</span><span className="log-service">{row.service}</span><button className="log-cell-button log-message" aria-expanded={expanded === row.id} onClick={() => setExpanded(expanded === row.id ? null : row.id)}>{row.message}</button><Link to="/traces" className="trace-link">{row.trace}</Link></div>{expanded === row.id && <div className="log-expanded"><span>event.id</span><code>{row.id}</code><span>trace.id</span><code>{row.trace}</code><span>environment</span><code>production</code><span>message</span><code>{row.message}</code></div>}</div>)}</div>
 }
 
-function Applications() {
-  const [query, setQuery] = useState('')
-  const filtered = services.filter(s => s.name.includes(query.toLowerCase()))
-  return <div className="page-content"><PageHeader eyebrow="SERVICE CATALOG" title="Applications" description="Monitor health and performance across your services." actions={<><DemoLabel /><button className="button button-primary" disabled title="Application registration requires the backend API contract"><Plus size={15} /> Register application</button></>} />
-    <div className="toolbar"><div className="inline-search"><Search size={15} /><input placeholder="Search applications..." value={query} onChange={e => setQuery(e.target.value)} /></div><button className="button button-secondary" disabled title="Health filtering requires the backend API contract"><Filter size={14} /> All status <ChevronDown size={13} /></button><button className="button button-secondary" disabled title="Sorting is not available for the preview catalog"><ListFilter size={14} /> Sort by <ChevronDown size={13} /></button><span className="toolbar-count">{filtered.length} applications</span></div>
-    <div className="panel table-panel"><div className="data-table app-table"><div className="data-table-head"><span>APPLICATION</span><span>HEALTH</span><span>ENVIRONMENTS</span><span>ERROR RATE</span><span>LATENCY</span><span>LAST ACTIVE</span><span /></div>{filtered.map((s, i) => <div className="data-table-row" key={s.name}><span className="app-name-cell"><span className={`app-monogram tone-${i}`}><Blocks size={17} /></span><span><strong>{s.name}</strong><small>{s.kind} · {i === 0 ? '3' : i === 1 ? '5' : '2'} services</small></span></span><span><span className={`health-pill ${s.health}`}><i />{s.health}</span></span><span className="env-chips"><i /> production <i /> staging</span><span className={s.health === 'critical' ? 'text-red' : ''}>{s.health === 'critical' ? '2.41%' : i ? '0.18%' : '0.04%'}</span><span>{s.latency}</span><span className="muted-cell">{i + 1} min ago</span><button className="icon-button small-icon" aria-label={`Options for ${s.name}`} disabled><MoreHorizontal size={16} /></button></div>)}</div></div>
-    <div className="empty-note"><Database size={15} /> Preview catalog is illustrative. Register an application after connecting your backend API.</div>
-  </div>
-}
-
 function Logs() {
   const [level, setLevel] = useState('All levels')
   const [query, setQuery] = useState('')
@@ -462,63 +454,139 @@ function Assistant({ user }) {
   </div>
 }
 
-function Integrations() {
-  const items = [{ name: 'OpenTelemetry', category: 'Instrumentation', icon: Activity, detail: 'Collect traces, metrics, and logs with vendor-neutral SDKs.', color: 'blue' }, { name: 'Prometheus', category: 'Metrics', icon: Gauge, detail: 'Scrape and query Prometheus-compatible time series.', color: 'orange' }, { name: 'PostgreSQL', category: 'Database', icon: Database, detail: 'Monitor query performance and database health.', color: 'cyan' }, { name: 'Slack', category: 'Notifications', icon: Globe2, detail: 'Route incident alerts to channels and responders.', color: 'purple' }, { name: 'GitHub', category: 'Developer tools', icon: GitBranch, detail: 'Link deployments, commits, and code owners.', color: 'green' }, { name: 'Spring Boot', category: 'Instrumentation', icon: Blocks, detail: 'Instrument Spring services with Micrometer and OTel.', color: 'green' }]
-  const [connected, setConnected] = useState(() => localStorage.getItem('tracelens-demo-integrations')?.split(',').filter(Boolean) ?? [])
+function Integrations({ user }) {
+  const catalog = [
+    { type: 'REST_API', name: 'REST API', category: 'Direct ingestion', icon: Activity, detail: 'Ingest application logs and events via authenticated HTTPS API keys.', color: 'blue' },
+    { type: 'OPENTELEMETRY', name: 'OpenTelemetry', category: 'Instrumentation', icon: Waypoints, detail: 'Configure OTLP gRPC/HTTP collectors for traces, metrics, and logs.', color: 'cyan' },
+    { type: 'GRAFANA_LOKI', name: 'Grafana Loki', category: 'Log aggregation', icon: TerminalSquare, detail: 'Register Loki endpoints and encrypted bearer credentials for log sync.', color: 'orange' },
+    { type: 'ELASTICSEARCH', name: 'Elasticsearch', category: 'Search & logs', icon: Database, detail: 'Configure Elasticsearch clusters and index patterns securely.', color: 'purple' },
+    { type: 'FILE_INGESTION', name: 'File Ingestion', category: 'Log files', icon: BookOpenText, detail: 'Configure file source paths and payload parsing formats.', color: 'green' },
+  ]
+  const isAdmin = user?.role === 'ADMIN'
+  const [applications, setApplications] = useState([])
+  const [selectedAppId, setSelectedAppId] = useState('')
+  const [configured, setConfigured] = useState([])
   const [query, setQuery] = useState('')
-  const [wizardIntegration, setWizardIntegration] = useState(null)
-  const filtered = items.filter(item => `${item.name} ${item.category} ${item.detail}`.toLowerCase().includes(query.toLowerCase()))
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [modalState, setModalState] = useState(null)
+
   useEffect(() => {
-    localStorage.setItem('tracelens-demo-integrations', connected.join(','))
-  }, [connected])
-  return <div className="page-content"><PageHeader eyebrow="CONNECT YOUR STACK" title="Integrations" description="Connect the tools and services your team already uses." actions={<DemoLabel />} /><div className="integration-toolbar"><div className="inline-search"><Search size={15} /><input placeholder="Search integrations..." value={query} onChange={event => setQuery(event.target.value)} /></div><span className="toolbar-count">{connected.length} demo setups saved</span></div><div className="integration-grid">{filtered.map(item => <div className="panel integration-card" key={item.name}><div className="integration-card-top"><span className={`integration-icon ${item.color}`}><item.icon size={20} /></span><span className="integration-category">{item.category}</span></div><h2>{item.name}</h2><p>{item.detail}</p><div><button className="button button-secondary" onClick={() => setWizardIntegration(item.name)}><Plus size={14} /> {connected.includes(item.name) ? 'Configure' : 'Set up'}</button>{connected.includes(item.name) && <span className="button-connected integration-saved"><Check size={13} /> Demo setup saved</span>}</div></div>)}</div><div className="data-disclaimer"><CircleHelp size={13} /> Setups are saved in this browser for preview only. No external service is contacted or connected.</div>{wizardIntegration && <IntegrationWizard integration={wizardIntegration} onClose={() => setWizardIntegration(null)} onComplete={() => { setConnected(current => current.includes(wizardIntegration) ? current : [...current, wizardIntegration]); setWizardIntegration(null) }} />}</div>
-}
-
-function IntegrationWizard({ integration, onClose, onComplete }) {
-  const [step, setStep] = useState(1)
-  const [application, setApplication] = useState('Storefront')
-  const [method, setMethod] = useState(integration === 'Spring Boot' ? 'Java SDK' : integration === 'OpenTelemetry' ? 'OpenTelemetry' : 'REST API')
-  const [environment, setEnvironment] = useState('Production')
-  const [configuration, setConfiguration] = useState('')
-  const [verification, setVerification] = useState('idle')
-  const [copyState, setCopyState] = useState('idle')
-
-  function generateConfiguration() {
-    const serviceName = application.toLowerCase().replace(/[^a-z0-9-]/g, '-')
-    const config = method === 'REST API'
-      ? `curl -X POST "$TRACE_ENDPOINT/v1/events" \\\n  -H "Authorization: Bearer DEMO_TOKEN_NOT_VALID" \\\n  -H "Content-Type: application/json" \\\n  -d '{"service":"${serviceName}","environment":"${environment.toLowerCase()}","message":"example event"}'`
-      : `OTEL_SERVICE_NAME=${serviceName}\nOTEL_RESOURCE_ATTRIBUTES=deployment.environment=${environment.toLowerCase()}\nOTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example.invalid\nOTEL_EXPORTER_OTLP_HEADERS=authorization=DEMO_TOKEN_NOT_VALID`
-    setConfiguration(config)
-  }
-
-  async function copyConfiguration() {
-    try {
-      await navigator.clipboard.writeText(configuration)
-      setCopyState('copied')
-    } catch (error) {
-      console.error('Unable to copy the demo configuration.', error)
-      setCopyState('error')
+    let cancelled = false
+    async function loadApps() {
+      setLoading(true)
+      setError('')
+      try {
+        const res = await applicationApi.list({ page: 0, size: 50 })
+        const list = res.data?.content || []
+        if (!cancelled) {
+          setApplications(list)
+          if (list.length > 0) setSelectedAppId(prev => prev || list[0].id)
+        }
+      } catch (err) {
+        if (!cancelled) setError(extractApiError(err, 'Unable to load applications.').message)
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
     }
-  }
+    loadApps()
+    return () => { cancelled = true }
+  }, [])
 
-  function continueWizard() {
-    if (step < 6) setStep(step + 1)
-    else onComplete()
-  }
+  useEffect(() => {
+    if (!selectedAppId) {
+      setConfigured([])
+      return
+    }
+    let cancelled = false
+    async function loadIntegrations() {
+      try {
+        const res = await applicationApi.listIntegrations(selectedAppId, 0, 50)
+        if (!cancelled) setConfigured(res.data?.content || [])
+      } catch (err) {
+        if (!cancelled) setError(extractApiError(err, 'Unable to load integrations.').message)
+      }
+    }
+    loadIntegrations()
+    return () => { cancelled = true }
+  }, [selectedAppId])
 
-  return <div className="modal-backdrop wizard-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}><section className="wizard-dialog" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
-    <div className="wizard-heading"><div><span className="eyebrow">LOCAL SETUP PREVIEW · NO CONNECTION WILL BE MADE</span><h2 id="wizard-title">Set up {integration}</h2><p>Generate example instructions for your application. Nothing is sent to a server.</p></div><button className="icon-button" aria-label="Close setup wizard" onClick={onClose}><X size={17} /></button></div>
-    <div className="wizard-progress" aria-label={`Step ${step} of 6`}>{['Application', 'Method', 'Environment', 'Config', 'Instructions', 'Verify'].map((label, index) => <button key={label} className={step === index + 1 ? 'current' : step > index + 1 ? 'complete' : ''} disabled={index + 1 > step} onClick={() => setStep(index + 1)}><i>{step > index + 1 ? <Check size={11} /> : index + 1}</i><span>{label}</span></button>)}</div>
-    <div className="wizard-body">
-      {step === 1 && <div className="wizard-step"><h3>Select an application</h3><p>Choose which application these local setup instructions should target.</p><label>Application<select value={application} onChange={event => { setApplication(event.target.value); setConfiguration('') }}><option>Storefront</option><option>Payments API</option></select></label></div>}
-      {step === 2 && <div className="wizard-step"><h3>Choose a collection method</h3><p>Pick a starting point for the example configuration.</p><label>Collection method<select value={method} onChange={event => { setMethod(event.target.value); setConfiguration('') }}><option>OpenTelemetry</option><option>REST API</option><option>Java SDK</option><option>Log files</option><option>Docker</option><option>Kubernetes</option></select></label></div>}
-      {step === 3 && <div className="wizard-step"><h3>Choose an environment</h3><p>Set the deployment environment attached to the example telemetry.</p><label>Environment<select value={environment} onChange={event => { setEnvironment(event.target.value); setConfiguration('') }}><option>Production</option><option>Staging</option><option>Development</option></select></label></div>}
-      {step === 4 && <div className="wizard-step"><h3>Prepare example configuration</h3><p>The output uses a placeholder endpoint and a deliberately invalid demo token. It cannot authenticate or send telemetry.</p><button className="button button-primary" onClick={generateConfiguration}>{configuration ? 'Regenerate example config' : 'Generate example config'}</button>{configuration && <pre className="wizard-code"><code>{configuration}</code></pre>}</div>}
-      {step === 5 && <div className="wizard-step"><h3>Integration instructions</h3><p>Use this as a template only. Replace placeholders with values from a real, documented backend before integrating.</p><div className="wizard-instruction"><strong>{method} · {application} · {environment}</strong><span>Configure your collector or SDK with the generated service name and environment attributes. This preview does not provision keys or endpoints.</span></div>{configuration && <div className="wizard-code-wrap"><pre className="wizard-code"><code>{configuration}</code></pre><button className="button button-secondary" onClick={copyConfiguration}><Copy size={14} />{copyState === 'copied' ? 'Copied' : 'Copy config'}</button>{copyState === 'error' && <span role="alert" className="wizard-error">Clipboard access failed. Select and copy the text manually.</span>}</div>}</div>}
-      {step === 6 && <div className="wizard-step"><h3>Verify the setup</h3><div className="wizard-verification"><span className={`status-dot ${verification === 'checked' ? 'green-dot' : 'yellow-dot'}`} /><div><strong>{verification === 'checked' ? 'Demo check complete' : 'No telemetry connection'}</strong><p>{verification === 'checked' ? 'This was a local UI simulation only. No event was sent or received.' : 'The backend API is not available in this project, so live verification cannot run.'}</p><small>Last received event: unavailable · Events received: unavailable</small></div></div><button className="button button-secondary" onClick={() => setVerification('checked')}>{verification === 'checked' ? 'Run demo check again' : 'Run local demo check'}</button></div>}
+  const filtered = catalog.filter(item =>
+    `${item.name} ${item.category} ${item.detail}`.toLowerCase().includes(query.toLowerCase()),
+  )
+
+  return (
+    <div className="page-content">
+      <PageHeader
+        eyebrow="CONNECT YOUR STACK"
+        title="Integrations"
+        description="Register and manage telemetry source configurations per application."
+        actions={applications.length > 0 && (
+          <select className="filter-select" aria-label="Target application" value={selectedAppId} onChange={e => setSelectedAppId(e.target.value)}>
+            {applications.map(app => <option key={app.id} value={app.id}>{app.name} ({app.environment})</option>)}
+          </select>
+        )}
+      />
+      {error && <div className="auth-alert auth-alert-error" style={{ marginBottom: 12 }}><AlertCircle size={15} /><span>{error}</span></div>}
+      <div className="integration-toolbar">
+        <div className="inline-search"><Search size={15} /><input placeholder="Search integrations..." value={query} onChange={event => setQuery(event.target.value)} /></div>
+        <span className="toolbar-count">{configured.length} configured on selected application</span>
+      </div>
+      {!loading && applications.length === 0 ? (
+        <div className="empty-note"><Blocks size={15} /> Register an application first to configure integrations. <Link to="/applications" className="text-link">Go to Applications</Link></div>
+      ) : (
+        <div className="integration-grid">
+          {filtered.map(item => {
+            const existing = configured.find(c => c.integrationType === item.type)
+            return (
+              <div className="panel integration-card" key={item.type}>
+                <div className="integration-card-top">
+                  <span className={`integration-icon ${item.color}`}><item.icon size={20} /></span>
+                  <span className="integration-category">{item.category}</span>
+                </div>
+                <h2>{item.name}</h2>
+                <p>{item.detail}</p>
+                <div>
+                  {isAdmin && selectedAppId && (
+                    <button
+                      className="button button-secondary"
+                      onClick={() => setModalState(
+                        existing
+                          ? { mode: 'edit', integration: existing }
+                          : { mode: 'create', presetType: item.type },
+                      )}
+                    >
+                      <Plus size={14} /> {existing ? 'Configure' : 'Set up'}
+                    </button>
+                  )}
+                  {existing && (
+                    <span className="button-connected integration-saved">
+                      <Check size={13} /> {existing.status}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      <div className="data-disclaimer"><CircleHelp size={13} /> Integration configurations are persisted in PostgreSQL with encrypted credentials. Live ingestion adapters activate in Phase 3.</div>
+      {modalState && selectedAppId && (
+        <IntegrationFormModal
+          applicationId={selectedAppId}
+          mode={modalState.mode}
+          initialIntegration={modalState.integration}
+          presetType={modalState.presetType}
+          onClose={() => setModalState(null)}
+          onSaved={async () => {
+            setModalState(null)
+            const res = await applicationApi.listIntegrations(selectedAppId, 0, 50)
+            setConfigured(res.data?.content || [])
+          }}
+        />
+      )}
     </div>
-    <div className="wizard-footer"><button className="button button-secondary" onClick={() => step === 1 ? onClose() : setStep(step - 1)}>{step === 1 ? 'Cancel' : 'Back'}</button><span>Step {step} of 6</span><button className="button button-primary" disabled={step === 4 && !configuration || step === 5 && !configuration || step === 6 && verification !== 'checked'} onClick={continueWizard}>{step === 6 ? 'Finish local setup' : 'Continue'} <ChevronRight size={14} /></button></div>
-  </section></div>
+  )
 }
 
 function Reports() {
